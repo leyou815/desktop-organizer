@@ -921,7 +921,7 @@ class MainWindow(QWidget):
 
         self.sw_autotidy = self._setting_row(
             lay, "自动整理新文件", "关掉后文件留在桌面，等你点「一键整理」")
-        self.sw_autotidy.toggled.connect(lambda on: self._set_flag("auto_tidy", on))
+        self.sw_autotidy.toggled.connect(self._on_autotidy)
 
         self.sw_virtual = self._setting_row(
             lay, "把系统图标收进抽屉",
@@ -1383,6 +1383,18 @@ class MainWindow(QWidget):
             self.app._toast("已纳入公共桌面，待整理 %d 项" % self.app.org.pending_count())
         else:
             self.app._toast("公共桌面已排除：本机其它账号的图标不再受影响")
+
+    def _on_autotidy(self, on):
+        """自动整理开关。关掉时立刻掐掉所有排队中的定时器——
+        麒麟上出现过「关了以后桌面放个文件还是被收走」，多半是关之前
+        已经有目录变动事件排了防抖定时器，虽然 _auto_tidy 里会复查 flag，
+        但把定时器停掉更干净，也让「关掉=立刻停止」在界面上名副其实。"""
+        self._set_flag("auto_tidy", on)
+        if not on:
+            for name in ("_debounce", "_retry_timer"):
+                t = getattr(self.app, name, None)
+                if t is not None:
+                    t.stop()
 
     def _set_flag(self, key, on):
         self.app.cfg["general"][key] = "1" if on else "0"

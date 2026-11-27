@@ -13,12 +13,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt5.QtCore import (Qt, QRectF, QTimer, QPropertyAnimation, QEasingCurve,
-                          pyqtSignal, QUrl, QPoint, QEvent, QFileInfo)
+                          pyqtSignal, QUrl, QPoint, QEvent, QFileInfo, QMimeData)
 from PyQt5.QtGui import (QColor, QPainter, QPainterPath, QLinearGradient, QPen,
-                         QBrush, QFontMetrics, QIcon, QDesktopServices)
+                         QBrush, QFontMetrics, QIcon, QDesktopServices, QDrag)
 from PyQt5.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QVBoxLayout,
                              QHBoxLayout, QScrollArea, QFrame, QGridLayout, QLineEdit,
-                             QFileIconProvider, QStyle, QDialog, QSizePolicy)
+                             QFileIconProvider, QStyle, QDialog, QSizePolicy, QMenu)
 
 import atomicio
 import bulkops
@@ -100,8 +100,45 @@ class Trigger(QWidget):
 # --------------------------------------------------------------------------- #
 # 分类行
 # --------------------------------------------------------------------------- #
+def restore_to_desktop(org, cfg, path):
+    """把一个归档文件放回桌面（走 BulkOps，自动记入撤销日志）。
+
+    返回 (成功?, 说明)。
+    """
+    if not os.path.exists(atomicio.win_long(path)):
+        return False, "文件已不在归档目录里"
+    desk = sysenv.desktop_dir()
+    if not os.path.isdir(desk):
+        return False, "找不到桌面目录：%s" % desk
+    ops = bulkops.BulkOps(org, cfg)
+    done, failed = ops.move([path], desk)
+    if done:
+        return True, "已放回桌面：%s" % os.path.basename(done[0][1])
+    return False, failed[0][1] if failed else "没能放回桌面"
+
+
+def start_file_drag(widget, path, event):
+    """从一个文件条目发起拖拽，携带本地文件路径。
+
+    抽屉里的条目同时支持「点击打开」和「拖到桌面还原」。Qt 只有在鼠标
+    移动超过阈值后才真正开始拖动，单击仍然走 mousePressEvent 打开，不冲突。
+    """
+    drag = QDrag(widget)
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(path)])
+    mime.setText(path)
+    drag.setMimeData(mime)
+    try:
+        icon = entry_icon(path, "", os.path.isdir(path)).pixmap(24, 24)
+        if not icon.isNull():
+            drag.setPixmap(icon)
+    except Exception:
+        pass
+    drag.exec_(Qt.MoveAction)
+
+
 class FileRow(QWidget):
-    """一个文件（或子文件夹）条目，点击打开。"""
+    """一个文件（或子文件夹）条目，点击打开；拖到桌面可还原。"""
 
     def __init__(self, pal, name, path, is_dir=False, count=0, tag=""):
         super(FileRow, self).__init__()
@@ -126,7 +163,43 @@ class FileRow(QWidget):
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
+            self._drag_origin = e.pos()
+
+    def mouseMoveEvent(self, e):
+        # 拖到桌面还原：按住左键拖出抽屉即可（单击仍由 mouseReleaseEvent 打开）
+        if not (e.buttons() & Qt.LeftButton):
+            return
+        origin = getattr(self, "_drag_origin", None)
+        if origin is not None and (e.pos() - origin).manhattanLength() < 8:
+            return
+        start_file_drag(self, self.path, e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        origin = getattr(self, "_drag_origin", None)
+        self._drag_origin = None
+        # 没拖动过（或拖了又放回来）才算单击打开
+        if origin is not None and (e.pos() - origin).manhattanLength() < 8:
             QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
+
+    def contextMenuEvent(self, e):
+        """右键兜底：拖拽在某些桌面环境可能不灵，右键也能放回桌面。"""
+        menu = QMenu(self)
+        act = menu.addAction("放回桌面")
+        act.triggered.connect(self._restore)
+        menu.exec_(e.globalPos())
+
+    def _restore(self):
+        panel = self.window()
+        org = getattr(panel, "org", None)
+        cfg = getattr(panel, "cfg", None)
+        if org is None:
+            return
+        ok, msg = restore_to_desktop(org, cfg, self.path)
+        cb = getattr(panel, "on_restored", None)
+        if cb:
+            cb(ok, msg)
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -448,11 +521,49 @@ class ResultRow(QWidget):
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
-        if e.x() <= self.CHECK_ZONE or (e.modifiers() & Qt.ControlModifier):
+        self._drag_origin = e.pos()
+        self._drag_check = (e.x() <= self.CHECK_ZONE or
+                            bool(e.modifiers() & Qt.ControlModifier))
+
+    def mouseMoveEvent(self, e):
+        if not (e.buttons() & Qt.LeftButton) or getattr(self, "_drag_check", False):
+            return
+        origin = getattr(self, "_drag_origin", None)
+        if origin is not None and (e.pos() - origin).manhattanLength() < 8:
+            return
+        start_file_drag(self, self.path, e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        origin = getattr(self, "_drag_origin", None)
+        was_check = getattr(self, "_drag_check", False)
+        self._drag_origin = None
+        self._drag_check = False
+        moved = origin is not None and (e.pos() - origin).manhattanLength() >= 8
+        if moved:
+            return
+        if was_check or e.x() <= self.CHECK_ZONE:
             if self.on_check:
                 self.on_check(self, e.modifiers())
+        else:
+            self.on_open()
+
+    def contextMenuEvent(self, e):
+        menu = QMenu(self)
+        act = menu.addAction("放回桌面")
+        act.triggered.connect(self._restore)
+        menu.exec_(e.globalPos())
+
+    def _restore(self):
+        panel = self.window()
+        org = getattr(panel, "org", None)
+        if org is None:
             return
-        self.on_open()
+        ok, msg = restore_to_desktop(org, getattr(panel, "cfg", None), self.path)
+        cb = getattr(panel, "on_restored", None)
+        if cb:
+            cb(ok, msg)
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -909,8 +1020,12 @@ class Panel(QWidget):
         self.on_hide = on_hide
         self.on_show = on_show
         self.cfg = cfg
+        # 拖/右键放回桌面后的回调：刷新抽屉列表（App 层可挂提示）
+        self.on_restored = None
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setFixedWidth(self.WIDTH)
+        # 抽屉内的文件条目可以拖回桌面；这里作为 drop 目标接收
+        self.setAcceptDrops(True)
 
         # 批量操作（勾选后移动 / 重命名 / 删除）
         self.ops = bulkops.BulkOps(org, cfg)
@@ -1157,6 +1272,13 @@ class Panel(QWidget):
         self.banner.setVisible(False)
         lay.addWidget(self.banner)
 
+        # 拖拽提示：只在文件页显示，告诉用户归档文件可以拖回桌面
+        self.drag_hint = QLabel("把文件拖出抽屉，放回桌面")
+        self.drag_hint.setStyleSheet(
+            "color:%s;font-size:10px;padding-left:4px;border:none;" % pal.muted.name())
+        self.drag_hint.setVisible(False)
+        lay.addWidget(self.drag_hint)
+
         # 分类滚动区
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -1208,6 +1330,8 @@ class Panel(QWidget):
             self._query = ""
             self.search.clear()
         self.search_box.setVisible(key == "files")
+        if hasattr(self, "drag_hint"):
+            self.drag_hint.setVisible(key == "files")
         self.scroll.verticalScrollBar().setValue(0)
         self.refresh()
 

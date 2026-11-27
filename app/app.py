@@ -70,6 +70,7 @@ class App(QObject):
         self.win = MainWindow(self)
         self.drawer = Panel(self.org, self.pal, cfg=self.cfg,
                             on_hide=self._trigger_back, on_show=self._trigger_to_drawer)
+        self.drawer.on_restored = self._on_restored
         self.trigger = Trigger(self.pal)
         self.trigger.clicked.connect(self.toggle_drawer)
         self._tx = 0
@@ -565,12 +566,33 @@ class App(QObject):
         if self.win.isVisible() and not self.win.slider.isSliderDown():
             self.win.refresh()
 
+    def _on_restored(self, ok, msg):
+        """抽屉里右键/拖放「放回桌面」后的反馈：刷新列表 + 托盘提示。"""
+        try:
+            self.drawer.refresh()
+            self.win.refresh()
+        except Exception:
+            pass
+        if self.tray and ok:
+            self.tray.showMessage(APP_NAME, msg, QSystemTrayIcon.Information, 2200)
+
     def _auto_tidy(self):
         if not self.flag("auto_tidy"):
             return
         moved = self.tidy(notify=False)
         if moved and self.drawer.is_open:
             self.drawer.refresh()
+        # 关键修复：tidy 可能"什么都没搬"——最常见是刚放下的文件还在 min_age
+        # 保护期内（默认 3 秒），而防抖定时器只有 1.5 秒。scan_pending() 会把
+        # 保护期内的文件直接过滤掉，所以 pending_count() 也是 0，不能用它判断
+        # 要不要重试。改为：只要这轮没搬动，就无条件安排一次延迟重试（1.2 秒
+        # 后，够穿过 3 秒保护期）；下一轮真搬完了就不再安排，自然收敛。
+        if not moved:
+            if getattr(self, "_retry_timer", None) is None:
+                self._retry_timer = QTimer(self)
+                self._retry_timer.setSingleShot(True)
+                self._retry_timer.timeout.connect(self._auto_tidy)
+            self._retry_timer.start(1200)
 
     # ---------------------------------------------------------------- 整理
     def tidy(self, notify=False, open_drawer=False):
