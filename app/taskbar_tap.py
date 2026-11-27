@@ -232,10 +232,25 @@ def _deploy():
     os.makedirs(TAP_DIR, exist_ok=True)
     dst = os.path.join(TAP_DIR, "do_inject_%s.dll" % time.strftime("%H%M%S"))
     shutil.copy2(src, dst)
-    olds = sorted(f for f in os.listdir(TAP_DIR) if f.startswith("do_inject_"))
-    for f in olds[:-5]:
+
+    # 清理旧副本，只留最近 5 份。
+    # 坑：文件名是 HHMMSS，按名字排序在**上午**会把刚拷的 09xxxx 排到最前，
+    # 于是 olds[:-5] 删掉的正是刚拷的那份 —— LoadLibrary 立刻报 126
+    # （"找不到指定的模块"），界面显示"加载注入组件失败"。
+    # 开发时都在下午测（17~20 点）所以一直没暴露。改用修改时间排序，
+    # 并且显式排除 dst，双保险。
+    olds = []
+    for f in os.listdir(TAP_DIR):
+        if f.startswith("do_inject_") and f != os.path.basename(dst):
+            p = os.path.join(TAP_DIR, f)
+            try:
+                olds.append((os.path.getmtime(p), p))
+            except OSError:
+                pass
+    olds.sort()
+    for _mtime, p in olds[:-4]:        # 加上刚拷的这份，总共留 5 份
         try:
-            os.remove(os.path.join(TAP_DIR, f))
+            os.remove(p)
         except OSError:
             pass
     return dst
