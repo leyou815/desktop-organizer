@@ -1,6 +1,6 @@
 # 桌面整理 · Desktop Organizer
 
-一个托盘小工具，干三件事：**把任务栏调成毛玻璃**、**一键把桌面文件收进抽屉**、**截屏加标注并贴到屏幕上**。
+一个托盘小工具，干三件事：**调任务栏透明度**、**一键把桌面文件收进抽屉**、**截屏加标注并贴到屏幕上**。
 外带一个从屏幕右边缘滑出的抽屉，带模糊搜索（支持拼音首字母）和批量处理。
 
 一套代码，两个平台：**银河麒麟 V10（UKUI）** 与 **Windows 10/11**。
@@ -15,14 +15,18 @@
 
 **麒麟**：滑块 0–100%，写 `gsettings`，**背景真透明、图标清晰**，改完立刻生效。
 
-**Windows**：一个下拉框选档位，改完立刻生效（互斥，切换时自动把别的形态摘干净）
+**Windows**：横排六个圆角按钮**单选**，点一下立刻生效（切换时自动把别的形态摘干净），页面没有多余说明文字：
 
-| 档位 | 效果 | 说明 |
+| 按钮 | 背景浓度 | 效果 |
 |---|---|---|
-| **系统默认** | 不动任务栏 | 还原到系统原样 |
-| **完全透明** | 背景整块去掉，透出壁纸，**图标原样清晰** | 要往 explorer 送一个组件；杀软可能拦截；彻底卸载需重启资源管理器 |
-| **半透明 · 无痕 / 轻纱 / 薄雾 / 磨砂 / 浓雾** | 数字是**背景浓度**，越小越透 | 注入后只压背景那块矩形的透明度，**图标和文字始终清晰**；整窗淡出只作组件缺失时的兜底（最低 55%） |
-| **自动隐藏** | 整条让位给壁纸，鼠标碰底边才滑出来 | 无，图标零损失，系统原生、随时可逆 |
+| **无痕** | 0% | 背景整块去掉、透出壁纸，**图标原样清晰**（要往 explorer 送组件；杀软可能拦；彻底卸载需重启资源管理器） |
+| **轻纱** | 15% | 极淡，几乎全透 |
+| **薄雾** | 35% | 淡，明显透出壁纸 |
+| **磨砂** | 60% | 中等 |
+| **浓雾** | 80% | 较实，接近原样 |
+| **凝实** | 100% | 还原系统默认外观 |
+
+五档半透明都是注入压背景 `Opacity`，**背景变淡、图标和文字始终清晰**；只有组件缺失时才退回整窗淡出（图标会跟着变淡、下限 55%）。标题下方那行小字写的是「只影响任务栏，退出程序自动还原」。
 
 - 检测到有第三方任务栏美化工具在运行时给出提示：两者改的是同一块任务栏，同时开启会互相覆盖
 
@@ -140,7 +144,7 @@
 
 | 能力 | 麒麟 V10 SP1（UKUI） | Windows 11（10.0.26200） |
 |---|---|---|
-| 任务栏外观 | `gsettings` 三键（0~100%），背景真透明图标清晰 | **完全透明 + 半透明 10%~85%（注入，图标不受影响）** 已实测；另有自动隐藏，整窗淡出只作组件缺失时的兜底。Win10 走 accent，可做到背景透、图标清晰 |
+| 任务栏外观 | `gsettings` 三键（0~100%），背景真透明图标清晰 | **无痕 / 轻纱 / 薄雾 / 磨砂 / 浓雾 / 凝实** 六档单选（注入，图标不受影响）已实测；整窗淡出只作组件缺失时的兜底。Win10 走 accent，可做到背景透、图标清晰 |
 | 桌面文件整理 | ✅ 已实测 | 逻辑平台无关，自检通过（未做真实整理） |
 | 抽屉 / 搜索 / 托盘 | ✅ 已实测 | 托盘可用性自检通过 |
 | 桌面图标（应用） | `.desktop` | `.lnk` / `.url`（图标读取已实测） |
@@ -199,7 +203,7 @@ build_windows.bat
 
 ### exe（免 Python）
 
-`dist/DesktopOrganizer.exe` 是约 39MB 的单文件，已经把 Python 和 PyQt 一起打进去了：
+`dist/DesktopOrganizer.exe` 是约 41MB 的单文件，已经把 Python 和 PyQt 一起打进去了：
 下载后**双击即用**，不需要装 Python、不需要 `pip install`。首次运行会在
 `%APPDATA%\DesktopOrganizer` 生成配置文件。
 
@@ -378,14 +382,16 @@ Office、微信、QQ、百度网盘、火绒这些「所有用户」安装的软
 
 ### 输出
 
-| 动作 | 快捷键 |
+| 动作 | 快捷键 / 按钮 |
 |---|---|
-| 复制到剪贴板 | `Enter`（或双击选区 / 点「复制」） |
-| 存盘 | `Ctrl+S`（或点「保存」，存到设置里的目录） |
-| 贴到屏幕上 | `F3`（或点「贴图」，同时也会复制） |
+| 完成并复制到剪贴板 | `Enter`，或点工具条**末尾的对号**（复制完可直接粘贴；工具条上不再有单独的「复制」按钮） |
+| 存盘 | `Ctrl+S`，或点工具条「保存」按钮（存到设置里的目录） |
+| 贴到屏幕上 | 工具条「置顶」按钮 / `F3`（有贴图时是显示隐藏循环，见下） |
 | 整屏 | `Ctrl+A` |
-| 撤销 / 重做标注 | `Ctrl+Z` / `Ctrl+Y` |
-| 取消 | `ESC` |
+| 撤销 / 重做标注 | `Ctrl+Z` / `Ctrl+Y`，或工具条对应按钮 |
+| 取消截图 | `ESC`（工具条上不再有 `✕` 按钮） |
+
+工具条悬停只显示简短功能提示（置顶、保存、撤销、完成等），图标比早期大一档、线条更细。
 
 设置页可以打开「截完自动复制」和「截完自动存盘」，那样框完松手就已经在剪贴板和文件夹里了。
 
@@ -409,8 +415,8 @@ Office、微信、QQ、百度网盘、火绒这些「所有用户」安装的软
 右上角那个 `×` 就是关闭按钮，所以**右上角不做缩放热区**；要放大往右下角或其它三条边拖。
 贴图太小（任一边 < 56px）时不出缩放热区，免得太小点不准。
 
-可以同时贴很多张。托盘菜单的「贴图剪贴板」（`Ctrl+Alt+V`）能把剪贴板里的图直接钉上来——
-比如从网页复制的图、别处截的图。
+可以同时贴很多张。托盘菜单的「贴图」能把剪贴板里的图直接钉上来——
+比如从网页复制的图、别处截的图；再按一次 `F3` 就把所有贴图藏起来，又按一次再显示，如此循环。
 
 ### 快捷键总开关
 
@@ -468,7 +474,7 @@ UI（`ui_main.py` / `ui_drawer.py`）完全平台无关。
 
 | 关注点 | 麒麟 | Windows |
 |---|---|---|
-| 任务栏透明度 | `org.ukui.control-center.personalise:transparency`（0~1），写入实时生效 | 三形态互斥：注入全透明（`tap/do_inject.dll` + XAML Diagnostics）、`SHAppBarMessage(ABM_SETSTATE)` 自动隐藏、`WS_EX_LAYERED` + `SetLayeredWindowAttributes` 整窗 alpha（140~255）；Win10 另有 `ACCENT_POLICY` 的 alpha（0~255） |
+| 任务栏透明度 | `org.ukui.control-center.personalise:transparency`（0~1），写入实时生效 | 六档单选背后是两种形态互斥：注入（`tap/do_inject.dll` + XAML Diagnostics，摘画刷=无痕 / 压背景 Opacity=其余四档 / 还原=凝实）、兜底的 `WS_EX_LAYERED` + `SetLayeredWindowAttributes` 整窗 alpha；自动隐藏能力仍保留在后端与命令行，界面不显示；Win10 另有 `ACCENT_POLICY` 的 alpha（0~255） |
 | 磨砂强度 | `personalise:blurry` 有低/中/高三档 | 无对应概念，该行控件在 Windows 上自动隐藏 |
 | 玻璃质感开关 | `effect=true`、`enabled-global-blur=true`、`blurry` 三项每次重写 | **自动隐藏**：任务栏的磨砂由系统「透明效果」统一控制，这个开关按了没有可见变化 |
 | 任务栏窗口 | QML 面板，改键即刷新 | `Shell_TrayWnd` + `Shell_SecondaryTrayWnd`；资源管理器重启后句柄失效，句柄变了重设，layered 位被冲掉也补回 |
@@ -497,14 +503,13 @@ UI（`ui_main.py` / `ui_drawer.py`）完全平台无关。
 注入除了「摘掉画刷」（完全透明）还多了一种用法：**留着画刷、只把这块
 矩形的 Opacity 压低**（`IUIElement::put_Opacity`，槽位从 `Windows.UI.Xaml.winmd`
 的元数据里查出，不靠猜）。图标不在 `BackgroundFill` 这个元素里，所以「半透明」
-做到了背景变淡、图标不动——这是整窗 alpha 永远做不到的。界面上的半透明档
-（10% / 20% / 40% / 55% / 72% / 85%）全部走这条路；只有找不到注入组件时才退回
+做到了背景变淡、图标不动——这是整窗 alpha 永远做不到的。界面上的五档半透明
+（轻纱 15% / 薄雾 35% / 磨砂 60% / 浓雾 80%）全部走这条路；只有找不到注入组件时才退回
 整窗淡出，并且下限夹到 55%（再低图标就糊了）。
 
-两种兜底形态仍然保留，都不碰背景本身：
-**自动隐藏**（`ABM_SETSTATE`，整条让位给壁纸，图标零损失，实测即时生效、可逆）和
-**整窗淡出**（`WS_EX_LAYERED` + `SetLayeredWindowAttributes`，线性可逆、退出时把扩展样式
-原样还回去）。三种互斥，切换时自动摘干净另外两种。
+兜底形态仍然保留，都不碰背景本身：
+**自动隐藏**（`ABM_SETSTATE`，整条让位给壁纸，图标零损失，实测即时生效、可逆；命令行 `zhengli autohide on` 仍可用，界面已不显示）和
+**整窗淡出**（`WS_EX_LAYERED` + `SetLayeredWindowAttributes`，线性可逆、退出时把扩展样式原样还回去，只在注入组件缺失时启用）。
 Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只压背景不动图标。
 
 ## 验证情况
@@ -529,9 +534,9 @@ Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只�
 | 标注 | 方框/圆形/箭头/画笔/文字/马赛克都落到导出图里，`Ctrl+Z` 逐个撤销 |
 | 方框·圆形 | 空心描边、不填色；`Shift` 拖出正方形/正圆（四象限方向都对），描边内缩半个线宽不出框 |
 | 键盘 | 方向键 1px、`Shift`+方向键 10px，选区与内部坐标同步 |
-| 输出 | `Enter` 复制（尺寸与选区一致）、`Ctrl+S` 存盘、`F3` 贴图、`ESC` 取消 |
+| 输出 | `Enter` 或点末尾对号复制（尺寸与选区一致）、`Ctrl+S` 存盘、点「置顶」贴图、`ESC` 取消 |
 | 贴图 | 拖动/缩放（420×260 → 630×390）/透明度 0.6，关闭后从列表移除 |
-| 五热键 | `F1` / `Shift+F1` / `F3` / `Ctrl+Alt+G` 各自独立触发，互不串 |
+| 截图热键 | `F1` / `Shift+F1` / `F3` 与任务栏材质的 `Ctrl+Alt+G` 各自独立触发，互不串 |
 | 快捷键开关 | 关掉后只剩 `Ctrl+Alt+G` 被占用，按 F1 不再弹截图；再打开立刻恢复 |
 | 固定尺寸 | `Shift+F1` 定 400×300，选区恒为 400×300，跟着鼠标定位 |
 | 贴图切换 | `F3` 无贴图时贴剪贴板；有贴图时隐藏 → 再按显示，如此循环；单张贴图 `ESC` 关闭 |
@@ -546,19 +551,19 @@ Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只�
 任务栏半透明档的逐档像素实测（注入压背景 `Opacity`，取样任务栏中段 800×30 的平均亮度；
 本机壁纸在任务栏区域是深色）：
 
-| 档位 | 完全透明 | 10% | 20% | 40% | 72% | 85% | 100%（默认） |
-|---|---|---|---|---|---|---|---|
-| 实测亮度 | 17.1 | 37.5 | 57.5 | 97.8 | 162.9 | 189.1 | 219.1 |
+| 按钮 | 无痕 | 轻纱 15% | 薄雾 35% | 磨砂 60% | 浓雾 80% | 凝实 100% |
+|---|---|---|---|---|---|---|
+| 实测亮度 | 17.1 | 47.1 | 87.6 | 138.2 | 178.6 | 219.1 |
 
 单调、近似线性；同一档连续读数逐位不变（XAML 不会把 Opacity 冲回去），切换与还原逐档验证。
 
-整窗淡出（组件缺失时的兜底，取样同区域）：
+整窗淡出（组件缺失时的兜底，取样同区域；Windows 界面已无滑块，只能通过配置/老档位触发）：
 
-| 滑块 | 10% | 28% | 52% | 72% | 90% | 100% |
+| alpha | 10% | 28% | 52% | 72% | 90% | 100% |
 |---|---|---|---|---|---|---|
 | 实测亮度 | 51.6 | 86.1 | 132.1 | 168.9 | 201.0 | 217.5 |
 
-单调、近似线性；滑块拖到 0 会被夹到 10%，界面数字同步显示 10%（不会出现"数字 0 但滑块停在 10"）。
+单调、近似线性；alpha 下限 10%（再低图标文字就糊了）。
 退出时扩展样式精确还原：`0x00000088` → 加 layered 变成 `0x00080088` → restore 回到 `0x00000088`。
 
 > **加固**（来自实际踩到的坑）：公共桌面默认不纳入整理；搬运"非用户桌面"的目录前
@@ -589,12 +594,12 @@ Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只�
 
 > **半透明**：也做到"背景淡、图标实"了。原来半透明只有整窗 alpha 一条路，
 > 图标跟着变淡、55% 以下没法看。这次给注入组件加了第二种用法：不摘画刷，
-> 给 `BackgroundFill` / `BackgroundStroke` 这块矩形设 `Opacity`（10%~85% 六档），
-> 图标不在那个元素里所以原样清晰。`put_Opacity` 的槽位（第 10 格）和
-> `IUIElement` 的 IID 都是从 `Windows.UI.Xaml.winmd` 元数据里解出来的
-> （`tools/winmd_dump.py`），不再靠猜。界面同时按用户要求改成一个下拉选档位
-> （替代原来的滑块 + 开关）。实测六档亮度单调近似线性、连续读数不变、
-> 档间切换与还原正常；半透明 20% 下截图确认图标边缘锐利。
+> 给 `BackgroundFill` / `BackgroundStroke` 这块矩形设 `Opacity`，图标不在那个元素里
+> 所以原样清晰。`put_Opacity` 的槽位（第 10 格）和 `IUIElement` 的 IID 都是从
+> `Windows.UI.Xaml.winmd` 元数据里解出来的（`tools/winmd_dump.py`），不再靠猜。
+> 界面按用户要求改成六颗横排圆角单选按钮：无痕/轻纱/薄雾/磨砂/浓雾/凝实
+> （替代原来的滑块 + 下拉 + 开关），页面不放多余解释文字。
+> 实测六档亮度单调近似线性、连续读数不变、档间切换与还原正常。
 
 > **Windows**：也做到「真·完全透明」了。上一版说"本工具不注入"，
 > 这次把注入做出来了：`inject/` 是一个零依赖 Rust DLL，走 XAML Diagnostics（和
@@ -612,7 +617,7 @@ Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只�
 
 1. **半透明依赖注入组件**：图标清晰是靠注入压背景做到的；如果组件缺失或被杀软删掉，
    半透明会退回整窗淡出（图标跟着变淡），且下限 55%。
-   想要"背景透、图标实"，请用「无痕 / 轻纱等档位」（注入）或「自动隐藏」。
+   想要"背景透、图标实"，请用六档中的「无痕 / 轻纱 / 薄雾 / 磨砂 / 浓雾」（注入）。
 2. Windows 没有"磨砂强度"分级，也没有可用的"玻璃质感"开关（按了没有可见变化），这两行控件会自动隐藏。
 3. 文件分类靠扩展名，改了后缀会归错（文件夹按目录判断，快捷方式按类型判断，不受影响）。
 4. 「此电脑 / 回收站 / 主目录」不是文件，只能靠系统开关隐藏，无法真正归档。
@@ -624,10 +629,10 @@ Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只�
 10. **"只透背景 / 半透明不伤图标"必须注入 explorer，没有纯外部做法**：任务栏背景和图标在同一个 XAML
     视觉树里（实测隐藏背景层连图标一起消失）。本工具自带一个注入组件来做到这点，
     代价是：DLL 没有代码签名，部分杀软会拦；它会被 XAML 钉在 explorer 里（文件删不掉），
-    想彻底卸掉要重启一次资源管理器。不想注入就用自动隐藏或整窗淡出。
+    想彻底卸掉要重启一次资源管理器。不想注入就用「凝实」档或命令行 `zhengli autohide on`。
 11. **公共桌面（`C:\Users\Public\Desktop`）默认纳入整理**，但那个目录只给了删除权限、没给写入权限：
     撤销时图标会放回你自己的桌面，而不是公共桌面（要真的写回公共桌面，需要管理员）。
-    设 置 里关掉「整理公共桌面快捷方式」可以恢复"只整理自己的桌面"。
+    设置里关掉「整理公共桌面快捷方式」可以恢复"只整理自己的桌面"。
 
 ## 开发
 
@@ -658,10 +663,10 @@ python tools\selftest_win.py
 
 A small tray utility for **Kylin V10 (UKUI)** and **Windows 10/11** that does three things:
 
-1. **Frosted-glass taskbar** — adjustable opacity with the glass effect always preserved
-   (capped at 92% so it never turns into a solid color block).
-   On Kylin it drives `org.ukui.control-center.personalise` gsettings; on Windows it uses
-   the undocumented `SetWindowCompositionAttribute` acrylic API (same approach as third-party taskbar tools).
+1. **Taskbar transparency** — six single-select chips on Windows (from fully clear to fully
+   opaque, with four in-between levels); the background fades while icons stay sharp, achieved
+   by injecting a tiny component into explorer. On Kylin it drives
+   `org.ukui.control-center.personalise` gsettings (0-100%, background truly transparent, icons intact).
 2. **One-click desktop cleanup** — files stay on the desktop until you press the button,
    then get sorted into a hidden `.桌面抽屉` folder by type. Every move is logged and reversible.
 
@@ -674,7 +679,7 @@ initials) and clickable app icons. Search results are selectable: move several f
 drawer folder (or a new one), batch-rename by find/replace with live preview, or send them to
 the system trash — all reversible with one Undo.
 
-**Install**: grab the standalone `DesktopOrganizer.exe` (~39 MB, Python included —
+**Install**: grab the standalone `DesktopOrganizer.exe` (~41 MB, Python included —
 no setup needed) from Releases, or run from source with Python 3.8+ and PyQt5
 (`pip install -r requirements.txt`). On Kylin: `bash install.sh`.
 
