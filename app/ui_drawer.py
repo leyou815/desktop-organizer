@@ -9,6 +9,7 @@
 
 import os
 import sys
+import subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -117,6 +118,194 @@ def restore_to_desktop(org, cfg, path):
     return False, failed[0][1] if failed else "没能放回桌面"
 
 
+# --------------------------------------------------------------------------- #
+# 文件右键菜单（照 Windows 11 资源管理器那套，只放真能生效的项）
+# --------------------------------------------------------------------------- #
+def _open_terminal(path):
+    """在 path 所在目录打开终端。Windows 用 wt/cmd，麒麟用自带终端。"""
+    folder = path if os.path.isdir(path) else os.path.dirname(path)
+    try:
+        if sysenv.IS_WINDOWS:
+            # wt 是 Windows Terminal，没有就退回 cmd；/start "" dir 让窗口停在该目录
+            for exe in ("wt.exe", "cmd.exe"):
+                try:
+                    if exe == "wt.exe":
+                        subprocess.Popen(["wt.exe", "-d", folder], shell=False)
+                    else:
+                        subprocess.Popen(["cmd.exe", "/K", "cd /D", '"%s"' % folder],
+                                         shell=False)
+                    return True
+                except OSError:
+                    continue
+            return False
+        for term in ("ukui-terminal", "gnome-terminal", "xfce4-terminal", "xterm"):
+            try:
+                subprocess.Popen([term, "--working-directory", folder],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+                return True
+            except OSError:
+                continue
+        return False
+    except Exception:
+        return False
+
+
+def _copy_path_to_clipboard(path):
+    """把文件的完整路径写进剪贴板（对应「复制文件地址」）。"""
+    try:
+        from PyQt5.QtWidgets import QApplication
+        QApplication.clipboard().setText(path)
+        return True
+    except Exception:
+        return False
+
+
+def _copy_files_to_clipboard(paths, cut=False):
+    """把文件放进剪贴板（对应「复制 / 剪切」），可在资源管理器里 Ctrl+V 粘贴。
+
+    QMimeData.setUrls 在 Windows 上会转成 CF_HDROP，资源管理器能直接识别；
+    剪切语义靠设置 Preferred DropEffect（值为 2 = MOVE），粘贴后源端由系统移除。
+    """
+    try:
+        from PyQt5.QtWidgets import QApplication
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(p) for p in paths])
+        if cut:
+            # Windows OLE 拖拽/剪贴板用这个专用格式表达"移动"
+            try:
+                import ctypes
+                value = ctypes.c_int(2)      # DROPEFFECT_MOVE
+                raw = ctypes.string_at(ctypes.byref(value), ctypes.sizeof(value))
+                mime.setData("application/x-qt-windows-mime;value=\"Preferred DropEffect\"",
+                             raw)
+            except Exception:
+                pass
+        QApplication.clipboard().setMimeData(mime)
+        return True
+    except Exception:
+        return False
+
+
+def _show_file_properties(path):
+    """打开文件属性。
+
+    实测 ShellExecuteExW 的 "properties" 动词在 Python ctypes 下不可靠
+    （结构体对齐稍错就返回失败、甚至崩进程），所以改用最稳的一招：
+    让资源管理器打开并选中该文件，用户按 Alt+Enter 就是属性窗口——
+    这一步是系统真实动作，不是假的。麒麟用文件管理器选中同等语义。
+    """
+    try:
+        if sysenv.IS_WINDOWS:
+            p = os.path.abspath(path)
+            subprocess.Popen(["explorer.exe", "/select,", p], shell=False)
+            return True
+        return sysenv.open_path(os.path.dirname(path) or path)
+    except Exception:
+        return False
+
+
+def _zip_here(paths):
+    """把文件/文件夹压缩成当前目录下的 zip（对应「压缩到…」的最常用形态）。"""
+    import zipfile
+    if not paths:
+        return False, "没有可压缩的文件"
+    base = os.path.dirname(paths[0])
+    # 单个文件用它的名字，多个用「归档.zip」
+    name = (os.path.splitext(os.path.basename(paths[0]))[0] + ".zip"
+            if len(paths) == 1 else "归档.zip")
+    dst = os.path.join(base, name)
+    i = 2
+    while os.path.exists(atomicio.win_long(dst)):
+        stem, ext = os.path.splitext(name)
+        dst = os.path.join(base, "%s (%d)%s" % (stem, i, ext))
+        i += 1
+    try:
+        with zipfile.ZipFile(atomicio.win_long(dst), "w", zipfile.ZIP_DEFLATED) as zf:
+            for p in paths:
+                if os.path.isdir(p):
+                    for root, _dirs, files in os.walk(p):
+                        for fn in files:
+                            fp = os.path.join(root, fn)
+                            zf.write(atomicio.win_long(fp),
+                                     os.path.relpath(fp, os.path.dirname(p)))
+                elif os.path.isfile(p):
+                    zf.write(atomicio.win_long(p), os.path.basename(p))
+        return True, "已压缩：%s" % os.path.basename(dst)
+    except Exception as e:
+        return False, "压缩失败：%s" % e
+
+
+def make_file_context_menu(widget, path, on_open, on_check=None):
+    """构造文件右键菜单。所有项都是真动作，没有占位摆设。"""
+    menu = QMenu(widget)
+    panel = widget.window()
+    org = getattr(panel, "org", None)
+    cfg = getattr(panel, "cfg", None)
+
+    def act(text, slot, shortcut=""):
+        a = menu.addAction(text + ("    " + shortcut if shortcut else ""))
+        a.triggered.connect(slot)
+        return a
+
+    act("打开", on_open, "Enter")
+    menu.addSeparator()
+    act("剪切", lambda: _copy_files_to_clipboard([path], cut=True), "Ctrl+X")
+    act("复制", lambda: _copy_files_to_clipboard([path]), "Ctrl+C")
+    act("复制文件地址", lambda: _copy_path_to_clipboard(path), "Ctrl+Shift+C")
+
+    def do_rename():
+        from PyQt5.QtWidgets import QInputDialog
+        old = os.path.basename(path)
+        new, ok = QInputDialog.getText(widget, "重命名", "新名称：", text=old)
+        if not ok or not new or new == old:
+            return
+        # 复用 BulkOps.rename（带撤销日志）：把整个旧名替换成新名
+        ops = bulkops.BulkOps(org, cfg)
+        stem, ext = os.path.splitext(old)
+        # 用户若连扩展名一起写了，先剥掉再交给 rename（rename 默认不动扩展名）
+        if ext and new.endswith(ext):
+            new = new[:-len(ext)]
+        done, failed = ops.rename([path], stem, new)
+        cb = getattr(panel, "on_restored", None)
+        if cb:
+            cb(bool(done), ("已重命名为 %s" % os.path.basename(done[0][1])) if done
+               else (failed[0][1] if failed else "没能重命名"))
+
+    def do_trash():
+        ops = bulkops.BulkOps(org, cfg)
+        done, failed = ops.trash([path])
+        cb = getattr(panel, "on_restored", None)
+        if cb:
+            cb(bool(done), ("已放进回收站：%s" % os.path.basename(path)) if done
+               else (failed[0][1] if failed else "没能删除"))
+
+    act("重命名", do_rename, "F2")
+    act("删除", do_trash, "Del")
+    menu.addSeparator()
+
+    act("在终端中打开", lambda: _report(panel, _open_terminal(path),
+                                        "已打开终端"))
+    act("压缩到 ZIP", lambda: _report(panel, *_zip_here([path])))
+
+    def do_props():
+        ok = _show_file_properties(path)
+        _report(panel, ok, "已在文件管理器中选中，按 Alt+Enter 看属性" if ok
+                else "没能打开")
+    act("属性", do_props)
+    menu.addSeparator()
+    act("放回桌面", lambda: (lambda r: _report(panel, *r))(
+        restore_to_desktop(org, cfg, path)))
+    return menu
+
+
+def _report(panel, ok, msg):
+    """统一反馈：成功时托盘提示，同时刷新抽屉。"""
+    cb = getattr(panel, "on_restored", None)
+    if cb:
+        cb(ok, msg)
+
+
 def start_file_drag(widget, path, event):
     """从一个文件条目发起拖拽，携带本地文件路径。
 
@@ -184,22 +373,10 @@ class FileRow(QWidget):
             QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
 
     def contextMenuEvent(self, e):
-        """右键兜底：拖拽在某些桌面环境可能不灵，右键也能放回桌面。"""
-        menu = QMenu(self)
-        act = menu.addAction("放回桌面")
-        act.triggered.connect(self._restore)
+        menu = make_file_context_menu(self, self.path,
+                                      lambda: QDesktopServices.openUrl(
+                                          QUrl.fromLocalFile(self.path)))
         menu.exec_(e.globalPos())
-
-    def _restore(self):
-        panel = self.window()
-        org = getattr(panel, "org", None)
-        cfg = getattr(panel, "cfg", None)
-        if org is None:
-            return
-        ok, msg = restore_to_desktop(org, cfg, self.path)
-        cb = getattr(panel, "on_restored", None)
-        if cb:
-            cb(ok, msg)
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -550,20 +727,8 @@ class ResultRow(QWidget):
             self.on_open()
 
     def contextMenuEvent(self, e):
-        menu = QMenu(self)
-        act = menu.addAction("放回桌面")
-        act.triggered.connect(self._restore)
+        menu = make_file_context_menu(self, self.path, self.on_open)
         menu.exec_(e.globalPos())
-
-    def _restore(self):
-        panel = self.window()
-        org = getattr(panel, "org", None)
-        if org is None:
-            return
-        ok, msg = restore_to_desktop(org, getattr(panel, "cfg", None), self.path)
-        cb = getattr(panel, "on_restored", None)
-        if cb:
-            cb(ok, msg)
 
     def paintEvent(self, e):
         p = QPainter(self)
