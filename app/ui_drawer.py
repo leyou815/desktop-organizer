@@ -236,10 +236,35 @@ def _zip_here(paths):
         return False, "压缩失败：%s" % e
 
 
+def _menu_pal(panel):
+    """从抽屉面板取调色板；万一拿不到就按当前主题造一份，绝不返回 QPalette。"""
+    pal = getattr(panel, "pal", None)
+    if pal is not None and hasattr(pal, "card"):
+        return pal
+    from theme import Palette
+    return Palette(dark=QApplication.instance().palette().window().color().lightness() < 128)
+
+
+def _style_menu(menu, pal):
+    """右键菜单套用和托盘菜单一致的样式。
+
+    不套的话 QMenu 会用系统默认：Windows 深色模式下黑底、而文字色又不是
+    我们的浅色，结果就是「一片黑，只有悬停才显白字」。
+    """
+    menu.setStyleSheet(
+        "QMenu{background:%s;border:1px solid %s;padding:6px;border-radius:8px;}"
+        "QMenu::item{padding:7px 24px;border-radius:5px;font-size:12.5px;color:%s;}"
+        "QMenu::item:selected{background:%s;color:%s;}"
+        "QMenu::separator{height:1px;background:%s;margin:5px 8px;}"
+        % (pal.card.name(), pal.line.name(), pal.text.name(),
+           pal.card_hi.name(), pal.text.name(), pal.line.name()))
+
+
 def make_file_context_menu(widget, path, on_open, on_check=None):
     """构造文件右键菜单。所有项都是真动作，没有占位摆设。"""
     menu = QMenu(widget)
     panel = widget.window()
+    _style_menu(menu, _menu_pal(panel))
     org = getattr(panel, "org", None)
     cfg = getattr(panel, "cfg", None)
 
@@ -512,6 +537,7 @@ def make_app_context_menu(widget, name, path, on_click):
     """
     menu = QMenu(widget)
     panel = widget.window()
+    _style_menu(menu, _menu_pal(panel))
     org = getattr(panel, "org", None)
     cfg = getattr(panel, "cfg", None)
 
