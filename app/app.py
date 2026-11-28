@@ -359,13 +359,20 @@ class App(QObject):
                 return
             self._pending_fixed = size
 
-        # 先把主窗口收起来，免得把自己截进去
+        # 把自己的界面全部收起来，免得截进图里：
+        # 主窗口 + 抽屉 + 右侧入口条，三样都要藏。
+        # 以前只藏了主窗口，抽屉或入口条还留在屏幕边缘，截出来的图里有自己的东西。
         self._was_visible = self.win.isVisible()
+        self._drawer_was_open = bool(getattr(self.drawer, "is_open", False))
+        self._trigger_was_visible = self.trigger.isVisible()
         if self._was_visible:
             self.win.hide()
-            QTimer.singleShot(140, self._begin_overlay)
-        else:
-            QTimer.singleShot(60, self._begin_overlay)
+        if self._drawer_was_open:
+            self.drawer.hide()          # 直接 hide，不走 slide_out 动画（等不了 230ms）
+            self.drawer.is_open = False
+        if self._trigger_was_visible:
+            self.trigger.hide()
+        QTimer.singleShot(140 if self._was_visible else 60, self._begin_overlay)
 
     def _ask_fixed_size(self):
         """问一次固定尺寸，记住上次用的值。"""
@@ -498,9 +505,21 @@ class App(QObject):
             self.pins.remove(pin)
 
     def _restore_win(self):
+        """截屏结束：把刚才为了截图藏起来的界面都还原。"""
         if getattr(self, "_was_visible", False):
             self.win.show()
             self._was_visible = False
+        if getattr(self, "_trigger_was_visible", False):
+            self.trigger.show()
+            self.trigger.raise_()
+            self._trigger_was_visible = False
+        if getattr(self, "_drawer_was_open", False):
+            self.drawer.is_open = True
+            self.drawer.show()
+            self.drawer.raise_()
+            self.drawer.move(self.drawer._x_shown, self.drawer._top)
+            self.drawer.setWindowOpacity(1.0)
+            self._drawer_was_open = False
 
     def _toast(self, msg):
         if self.tray is not None and self.tray.isVisible():

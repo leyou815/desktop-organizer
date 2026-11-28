@@ -94,12 +94,28 @@ class Sheet(QDialog):
             super(Sheet, self).keyPressEvent(e)
 
     def center_on_parent(self):
+        """在父控件中心弹窗（父控件在抽屉里时也能对准）。
+
+        坑：par.geometry() 是**相对父控件的局部坐标**。抽屉贴屏幕右边，
+        里面的文件条目 x 只有几十，直接拿它当屏幕坐标会把弹窗甩到屏幕左侧，
+        输入框和按钮都被截掉。必须 mapToGlobal 换成屏幕坐标，再夹在屏幕内。
+        """
+        from PyQt5.QtCore import QPoint
+        from PyQt5.QtWidgets import QApplication
+        scr = QApplication.primaryScreen().availableGeometry()
         par = self.parent()
-        if par is None:
-            return
-        g = par.geometry()
-        self.move(g.center().x() - self.width() // 2,
-                  max(40, g.center().y() - self.height() // 2))
+        if par is None or not hasattr(par, "mapToGlobal"):
+            cx, cy = scr.center().x(), scr.center().y()
+        else:
+            tl = par.mapToGlobal(QPoint(0, 0))
+            cx = tl.x() + par.width() // 2
+            cy = tl.y() + par.height() // 2
+        x = cx - self.width() // 2
+        y = cy - self.height() // 2
+        # 夹在屏幕范围内，四周留 12px，顶部给任务栏留 40px
+        x = max(scr.left() + 12, min(x, scr.right() - self.width() - 12))
+        y = max(scr.top() + 40, min(y, scr.bottom() - self.height() - 12))
+        self.move(x, y)
 
 
 # --------------------------------------------------------------------------- #
