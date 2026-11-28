@@ -280,10 +280,9 @@ def make_file_context_menu(widget, path, on_open, on_check=None):
     act("复制文件地址", lambda: _copy_path_to_clipboard(path), "Ctrl+Shift+C")
 
     def do_rename():
-        from PyQt5.QtWidgets import QInputDialog
         old = os.path.basename(path)
-        new, ok = QInputDialog.getText(widget, "重命名", "新名称：", text=old)
-        if not ok or not new or new == old:
+        new = _ask_rename(widget, panel, old)
+        if not new:
             return
         # 复用 BulkOps.rename（带撤销日志）：把整个旧名替换成新名
         ops = bulkops.BulkOps(org, cfg)
@@ -329,6 +328,20 @@ def _report(panel, ok, msg):
     cb = getattr(panel, "on_restored", None)
     if cb:
         cb(ok, msg)
+
+
+def _ask_rename(widget, panel, old):
+    """用项目自己的 PromptDialog 问新名字（不用 QInputDialog——它没有主题样式，
+    系统深色下就是黑底黑字）。返回新名字；取消/没改返回 None。"""
+    from ui_bulk import PromptDialog
+    pal = _menu_pal(panel)
+    dlg = PromptDialog(widget, pal, "重命名", "输入新名称：", old)
+    if hasattr(dlg, "center_on_parent"):
+        dlg.center_on_parent()
+    if dlg.exec_() != QDialog.Accepted:
+        return None
+    new = dlg.value()
+    return new if new and new != old else None
 
 
 def start_file_drag(widget, path, event):
@@ -561,10 +574,9 @@ def make_app_context_menu(widget, name, path, on_click):
         _report(panel, True, "已打开文件所在位置")
 
     def do_rename():
-        from PyQt5.QtWidgets import QInputDialog
         old = os.path.basename(path)
-        new, ok = QInputDialog.getText(widget, "重命名", "新名称：", text=old)
-        if not ok or not new or new == old:
+        new = _ask_rename(widget, panel, old)
+        if not new:
             return
         ops = bulkops.BulkOps(org, cfg)
         stem, ext = os.path.splitext(old)

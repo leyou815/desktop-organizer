@@ -1420,7 +1420,21 @@ class MainWindow(QWidget):
             lines.append("%-5s  %s" % (cat, rules.CATEGORY_DESC.get(cat, "")))
         lines.append("")
         lines.append("永不移动：.desktop 启动器、. 开头的锁文件、符号链接、挂载点")
-        QMessageBox.information(self, "归类规则", "\n".join(lines))
+        box = QMessageBox(self)
+        box.setWindowTitle("归类规则")
+        box.setText("\n".join(lines))
+        box.setIcon(QMessageBox.Information)
+        # 系统默认的 QMessageBox 在深色主题下黑底黑字看不清，套上项目主题色
+        pal = self.app.pal
+        box.setStyleSheet(
+            "QMessageBox{background:%s;}"
+            "QLabel{color:%s;font-size:11.5px;}"
+            "QPushButton{min-width:70px;padding:5px 12px;border:1px solid %s;"
+            "border-radius:6px;background:%s;color:%s;font-size:11.5px;}"
+            "QPushButton:hover{background:%s;}"
+            % (pal.card.name(), pal.text.name(), pal.line.name(),
+               pal.card_hi.name(), pal.text.name(), pal.accent.name()))
+        box.exec_()
 
     # -- 无边框拖动 ---------------------------------------------------------
     def mousePressEvent(self, e):
