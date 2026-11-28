@@ -492,8 +492,88 @@ def _wrap2(text, fm, width):
     return lines[:2]
 
 
+def is_real_file(path):
+    """路径是不是一个真实文件（相对虚拟 URI，如 shell:RecycleBinFolder）。
+
+    快捷方式是真实文件（.lnk/.url/.desktop），右键可以做重命名、删除、属性等；
+    虚拟图标（此电脑/回收站）不是文件，只能打开。
+    """
+    if not path or "://" in path or path.lower().startswith("shell:"):
+        return False
+    return os.path.exists(atomicio.win_long(path))
+
+
+def make_app_context_menu(widget, name, path, on_click):
+    """应用页图标的右键菜单。
+
+    真实快捷方式（.lnk/.url/.desktop）：打开 / 打开文件所在位置 /
+    复制文件地址 / 重命名 / 删除 / 属性 / 放回桌面 —— 都是真动作。
+    虚拟图标（此电脑/回收站/主目录）：只有打开。
+    """
+    menu = QMenu(widget)
+    panel = widget.window()
+    org = getattr(panel, "org", None)
+    cfg = getattr(panel, "cfg", None)
+
+    def act(text, slot):
+        a = menu.addAction(text)
+        a.triggered.connect(slot)
+        return a
+
+    act("打开", on_click)
+    if not is_real_file(path):
+        return menu                    # 虚拟图标没有"文件"实体，后面这些都不成立
+
+    menu.addSeparator()
+
+    def open_location():
+        folder = os.path.dirname(os.path.abspath(path))
+        if sysenv.IS_WINDOWS:
+            subprocess.Popen(["explorer.exe", "/select,", path], shell=False)
+        else:
+            sysenv.open_path(folder)
+        _report(panel, True, "已打开文件所在位置")
+
+    def do_rename():
+        from PyQt5.QtWidgets import QInputDialog
+        old = os.path.basename(path)
+        new, ok = QInputDialog.getText(widget, "重命名", "新名称：", text=old)
+        if not ok or not new or new == old:
+            return
+        ops = bulkops.BulkOps(org, cfg)
+        stem, ext = os.path.splitext(old)
+        if ext and new.endswith(ext):
+            new = new[:-len(ext)]
+        done, failed = ops.rename([path], stem, new)
+        _report(panel, bool(done),
+                ("已重命名为 %s" % os.path.basename(done[0][1])) if done
+                else (failed[0][1] if failed else "没能重命名"))
+
+    def do_trash():
+        ops = bulkops.BulkOps(org, cfg)
+        done, failed = ops.trash([path])
+        _report(panel, bool(done),
+                "已放进回收站：%s" % name if done
+                else (failed[0][1] if failed else "没能删除"))
+
+    act("打开文件所在位置", open_location)
+    act("复制文件地址", lambda: _report(
+        panel, _copy_path_to_clipboard(path), "已复制文件地址"))
+
+    def do_props():
+        ok = _show_file_properties(path)
+        _report(panel, ok, "已在文件管理器中选中，按 Alt+Enter 看属性" if ok
+                else "没能打开")
+    act("属性", do_props)
+    menu.addSeparator()
+    act("重命名", do_rename)
+    act("删除", do_trash)
+    act("放回桌面", lambda: _report(panel, *restore_to_desktop(org, cfg, path)))
+    return menu
+
+
 class AppTile(QWidget):
-    """抽屉里的一个图标：上面图标、下面名字，点一下就启动。"""
+    """抽屉里的一个图标：上面图标、下面名字，点一下就启动；右键看菜单。"""
 
     W, H = 82, 86
 
@@ -501,6 +581,7 @@ class AppTile(QWidget):
         super(AppTile, self).__init__()
         self.pal = pal
         self.name = name
+        self.path = tooltip          # 创建处传进来的就是真实路径 / 虚拟 URI
         self.on_click = on_click
         self.setFixedSize(width or self.W, self.H)
         self.setCursor(Qt.PointingHandCursor)
@@ -519,6 +600,10 @@ class AppTile(QWidget):
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton and self.on_click:
             self.on_click()
+
+    def contextMenuEvent(self, e):
+        menu = make_app_context_menu(self, self.name, self.path, self.on_click)
+        menu.exec_(e.globalPos())
 
     def paintEvent(self, e):
         p = QPainter(self)
