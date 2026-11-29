@@ -4,7 +4,7 @@
 桌面整理 —— Windows 自检工具
 
 开发机是麒麟，Windows 分支没法在本地实测。这个脚本用来在真机上逐项验证：
-任务栏能不能贴亚克力、注册表读写通不通、托盘能不能起、图标能不能取。
+任务栏窗口在不在、自动隐藏能不能开关、注册表读写通不通、托盘能不能起、图标能不能取。
 
 用法（在仓库根目录）：
     python tools\\selftest_win.py
@@ -83,29 +83,33 @@ def t_taskbar():
 
 
 def t_api():
+    """任务栏形态只剩自动隐藏，靠 shell32 的 AppBar 消息，确认入口在。"""
     import ctypes
-    user32 = ctypes.windll.user32
-    ok = hasattr(user32, "SetWindowCompositionAttribute")
-    return ok, "SetWindowCompositionAttribute %s" % ("存在" if ok else "不存在（系统太旧？）")
+    shell32 = ctypes.windll.shell32
+    ok = bool(getattr(shell32, "SHAppBarMessage", None))
+    return ok, "SHAppBarMessage %s" % ("可用" if ok else "不可用")
 
 
-def t_acrylic():
-    """真的贴两次不同透明度，看返回值，最后恢复。"""
+def t_autohide():
+    """真的开关一次自动隐藏，读回状态，最后恢复用户原来的选择。"""
     import config
     import panel_win
     cfg = config.load()
     panel = panel_win.PanelWin(cfg)
+    if not panel.supports_autohide():
+        return False, "找不到任务栏窗口"
 
-    panel.set_alpha(0.60)
-    ok1, err1 = panel.apply_glass()
-    time.sleep(0.4)
-    panel.set_alpha(0.88)
-    ok2, err2 = panel.apply_glass()
-    time.sleep(0.4)
-    panel.restore()
-
-    ok = bool(ok1 and ok2)
-    return ok, "60%%=%s 88%%=%s %s" % (ok1, ok2, (err1 or err2 or ""))
+    was = panel.get_autohide()
+    panel.set_autohide(True)
+    time.sleep(0.3)
+    on = panel.get_autohide()
+    panel.set_autohide(False)
+    time.sleep(0.3)
+    off = panel.get_autohide()
+    panel.set_autohide(was)          # 恢复原样，别把用户的任务栏留在自动隐藏
+    ok = bool(on) and not off
+    return ok, "开=%s 关=%s（已恢复：%s）" % (
+        on, off, "自动隐藏" if was else "常驻")
 
 
 def t_desktop_inventory():
@@ -194,8 +198,8 @@ def main():
     check("配置目录可写", t_config)
     check("注册表读写", t_registry)
     check("任务栏窗口", t_taskbar)
-    check("亚克力 API", t_api)
-    check("贴亚克力（会闪一下）", t_acrylic)
+    check("AppBar 接口", t_api)
+    check("自动隐藏开关（会闪一下）", t_autohide)
     check("桌面文件盘点", t_desktop_inventory)
     check("快捷方式图标", t_icon)
     check("系统托盘", t_tray)

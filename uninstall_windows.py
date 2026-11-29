@@ -68,6 +68,16 @@ def targets():
               os.path.join(os.path.expanduser("~"), "Desktop", APP_NAME + ".lnk")):
         if os.path.exists(p):
             out.append(p)
+    # 1.0.1 及更早的版本往 explorer 里送过一个任务栏透明组件，部署副本放在配置目录
+    # 的 tap\ 下。这个功能已经删了，副本留着没有任何用处（而且会被 explorer 钉住），
+    # 卸载时顺手清掉；删不掉也不阻断，后台进程重启一次资源管理器就会松手。
+    tapdir = os.path.join(config_dir(), "tap")
+    if os.path.isdir(tapdir):
+        out.append(tapdir)
+    for n in ("inject.cmd", "inject.log"):
+        p = os.path.join(config_dir(), n)
+        if os.path.exists(p):
+            out.append(p)
     return out
 
 

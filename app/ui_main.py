@@ -3,9 +3,11 @@
 """
 桌面整理 —— 主窗口
 
-左边一条导航，三页：
-  任务栏  —— 透明度滑块 + 材质预设 + 玻璃质感/磨砂强度 + 玻璃预览
+左边一条导航，四页：
+  任务栏  —— 麒麟：透明度滑块 + 材质预设 + 玻璃质感/磨砂强度 + 玻璃预览
+             Windows：只有系统原生的自动隐藏（任务栏透明在 Win11 上做不到）
   文件    —— 一键整理（核心按钮）、分类统计、撤销
+  截图    —— 截屏、标注、贴图
   设置    —— 开机自启、启动进托盘、右侧入口条、自动整理、快捷键
 """
 
@@ -57,55 +59,6 @@ def app_icon(pal, size=64):
 # --------------------------------------------------------------------------- #
 # 基础控件
 # --------------------------------------------------------------------------- #
-class StyleChips(QWidget):
-    """透明度档位：横排单选胶囊按钮。点谁选谁、立刻生效，没有多余文字。
-
-    用 QButtonGroup(exclusive) 保证单选；选中态整颗填充主题色，
-    未选中是描边胶囊，悬停只换描边色。
-    """
-
-    stylePicked = pyqtSignal(str)
-
-    def __init__(self, pal, options, parent=None):
-        super(StyleChips, self).__init__(parent)
-        self.pal = pal
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
-        self._group = QButtonGroup(self)
-        self._group.setExclusive(True)
-        self.buttons = {}
-        qss = self._qss()
-        for key, label in options:
-            b = QPushButton(label)
-            b.setCheckable(True)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setFixedHeight(30)
-            b.setMinimumWidth(58)
-            b.setStyleSheet(qss)
-            b.setFocusPolicy(Qt.NoFocus)
-            b.clicked.connect(lambda _=False, k=key: self.stylePicked.emit(k))
-            self._group.addButton(b)
-            lay.addWidget(b, 1)          # 等宽撑满一行，视觉上是一根档位条
-            self.buttons[key] = b
-
-    def _qss(self):
-        pal = self.pal
-        return ("QPushButton{border:1px solid %s;border-radius:15px;background:%s;"
-                "color:%s;font-size:12px;padding:0 8px;}"
-                "QPushButton:hover{border:1px solid %s;color:%s;}"
-                "QPushButton:checked{background:%s;border:1px solid %s;"
-                "color:#FFFFFF;font-weight:600;}"
-                % (pal.line.name(), pal.card.name(), pal.text.name(),
-                   pal.accent.name(), pal.accent.name(),
-                   pal.accent.name(), pal.accent.name()))
-
-    def set_current(self, key):
-        """按 key 选中。setChecked 不触发 clicked，回同步不会反过来改档位。"""
-        for k, b in self.buttons.items():
-            b.setChecked(k == key)
-
-
 class Switch(QAbstractButton):
     def __init__(self, pal, parent=None):
         super(Switch, self).__init__(parent)
@@ -344,7 +297,7 @@ class MainWindow(QWidget):
     def _build_rail(self):
         pal = self.pal
         rail = QFrame()
-        rail.setFixedWidth(152)
+        rail.setFixedWidth(170)
         rail.setStyleSheet(
             "QFrame{background:%s;border:none;border-top-left-radius:14px;"
             "border-bottom-left-radius:14px;}" % pal.card_hi.name())
@@ -357,7 +310,7 @@ class MainWindow(QWidget):
         logo = QLabel()
         logo.setPixmap(app_icon(pal).pixmap(22, 22))
         head.addWidget(logo)
-        t = QLabel("01  桌面整理")
+        t = QLabel("01 桌面整理")
         t.setFont(pal.font_display(15))
         t.setStyleSheet("color:%s;border:none;" % pal.text.name())
         head.addWidget(t)
@@ -366,7 +319,8 @@ class MainWindow(QWidget):
         lay.addSpacing(14)
 
         self.nav = []
-        for idx, (text, tip) in enumerate((("任务栏", "透明度与磨砂"),
+        panel_tip = "任务栏自动隐藏" if sysenv.IS_WINDOWS else "透明度与磨砂"
+        for idx, (text, tip) in enumerate((("任务栏", panel_tip),
                                            ("文件整理", "一键归类"),
                                            ("截图", "截屏与贴图"),
                                            ("设置", "启动与常驻"))):
@@ -432,6 +386,75 @@ class MainWindow(QWidget):
 
     # -- 页 1：任务栏 -------------------------------------------------------
     def _page_panel(self):
+        """任务栏页按平台分两套：两边能做的事差得太远，硬塞一套只会两头别扭。"""
+        if sysenv.IS_WINDOWS:
+            return self._page_panel_win()
+        return self._page_panel_kylin()
+
+    def _page_panel_win(self):
+        """Windows：只有系统原生的自动隐藏。
+
+        任务栏透明做不了（Windows 11 的任务栏背景由 explorer 内部绘制，
+        外部改不动，具体排查见 panel_win 模块注释），所以这一页不放滑块、
+        不放档位——只留一个真正有效、随时能关的开关。
+        """
+        pal = self.pal
+        page = QWidget()
+        page.setStyleSheet("background:transparent;")
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
+
+        box = QVBoxLayout()
+        box.setSpacing(1)
+        t = QLabel("任务栏")
+        t.setFont(pal.font_ui(17, bold=True))
+        t.setStyleSheet("color:%s;" % pal.text.name())
+        sub = QLabel("Windows 版只提供系统原生的自动隐藏")
+        sub.setWordWrap(False)
+        sub.setFont(pal.font_mono(10))
+        sub.setStyleSheet("color:%s;" % pal.muted.name())
+        box.addWidget(t)
+        box.addWidget(sub)
+        lay.addLayout(box)
+
+        row = QWidget(page)
+        row.setStyleSheet("background:transparent;")
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(0, 6, 0, 0)
+        lt = QVBoxLayout()
+        lt.setSpacing(1)
+        a = QLabel("自动隐藏任务栏")
+        a.setStyleSheet("color:%s;font-size:13px;font-weight:600;" % pal.text.name())
+        b = QLabel("整条让给壁纸，鼠标碰到屏幕底边才滑出来；图标零损失，随时可关")
+        b.setWordWrap(True)
+        b.setStyleSheet("color:%s;font-size:10.5px;" % pal.muted.name())
+        lt.addWidget(a)
+        lt.addWidget(b)
+        rl.addLayout(lt, 1)
+        self.sw_autohide = Switch(pal)
+        self.sw_autohide.toggled.connect(self._on_autohide)
+        rl.addWidget(self.sw_autohide, 0, Qt.AlignTop)
+        lay.addWidget(row)
+
+        lay.addWidget(self._hint_card(
+            "Windows 11 的任务栏由资源管理器自己绘制，背景和图标在同一层里，"
+            "外部程序改不了它的透明度——试过的方案都会把图标一起弄糊。"
+            "所以这里只留系统自带、真正有效的一项。"
+            "想要淡一点的观感，可到「设置 → 个性化 → 颜色」打开「透明效果」。"))
+        lay.addStretch(1)
+
+        self.panel_status = QLabel("")
+        self.panel_status.setStyleSheet("color:%s;font-size:11px;" % pal.muted.name())
+        lay.addWidget(self.panel_status)
+        return page
+
+    def _page_panel_kylin(self):
+        """麒麟：透明度滑块 + 材质预设 + 玻璃质感 + 磨砂强度。
+
+        任务栏背景 alpha 的唯一来源是 org.ukui.control-center.personalise:transparency，
+        写入即生效，所以这里给连续滑块而不是固定档位。
+        """
         pal = self.pal
         page = QWidget()
         page.setStyleSheet("background:transparent;")
@@ -445,14 +468,8 @@ class MainWindow(QWidget):
         t = QLabel("任务栏透明度")
         t.setFont(pal.font_ui(17, bold=True))
         t.setStyleSheet("color:%s;" % pal.text.name())
-        # 文案按平台分开写：Win11 的任务栏背景是 explorer 内部的 XAML 表面，
-        # 进程外改不动，所以这里给的是「选一档」而不是「拖一个连续值」。
-        if sysenv.IS_WINDOWS:
-            sub_text = "只影响任务栏，退出程序自动还原"
-        else:
-            sub_text = "拉低就透出壁纸，磨砂质感始终保留"
         # 副标题一律单行：这行字折成两段会把标题区撑得很难看
-        sub = QLabel(sub_text)
+        sub = QLabel("拉低就透出壁纸，磨砂质感始终保留")
         sub.setWordWrap(False)
         sub.setFont(pal.font_mono(10))
         sub.setStyleSheet("color:%s;" % pal.muted.name())
@@ -460,82 +477,13 @@ class MainWindow(QWidget):
         box.addWidget(sub)
         head.addLayout(box)
         head.addStretch(1)
-        # 百分比只对麒麟的连续可调有意义；Windows 改成固定档位后不再显示数字。
-        # 注意要挂到 page 名下：Qt 里没父对象又不进布局的控件会变成独立
-        # 顶层窗口浮在桌面上（「弹出一堆小窗」就是这个原因）。
         self.pct = QLabel("60%", page)
         self.pct.setFont(pal.font_display(26))
         self.pct.setStyleSheet("color:%s;" % pal.accent.name())
-        if not sysenv.IS_WINDOWS:
-            head.addWidget(self.pct)
+        head.addWidget(self.pct)
         lay.addLayout(head)
 
-        # ---------------------------------------------------------------- #
-        # Windows：横排单选档位条。六档胶囊点谁选谁，立刻生效；
-        # 页面不放说明文字，档位名本身就能看懂（无痕/轻纱/薄雾/磨砂/浓雾/凝实）。
-        # ---------------------------------------------------------------- #
-        if sysenv.IS_WINDOWS:
-            self.style_chips = StyleChips(
-                pal, [(k, l) for k, l, _v in self.app.panel.STYLES])
-            self.style_chips.stylePicked.connect(self._on_style)
-            lay.addWidget(self.style_chips)
-
-        # 注入全透明（Windows 独有）：真把任务栏背景摘掉，图标不受影响
-        self.inject_row = QWidget(page)
-        self.inject_row.setStyleSheet("background:transparent;")
-        r1 = QHBoxLayout(self.inject_row)
-        r1.setContentsMargins(0, 0, 0, 0)
-        r1t = QVBoxLayout()
-        r1t.setSpacing(1)
-        a1 = QLabel("任务栏完全透明")
-        a1.setStyleSheet("color:%s;font-size:13px;font-weight:600;" % pal.text.name())
-        b1 = QLabel("背景整块去掉、图标原样清晰。"
-                    "杀软可能拦截，彻底卸载需重启资源管理器")
-        b1.setWordWrap(True)
-        b1.setStyleSheet("color:%s;font-size:10.5px;" % pal.muted.name())
-        r1t.addWidget(a1)
-        r1t.addWidget(b1)
-        r1.addLayout(r1t, 1)
-        self.sw_inject = Switch(pal)
-        self.sw_inject.toggled.connect(self._on_inject)
-        r1.addWidget(self.sw_inject, 0, Qt.AlignTop)
-        if not sysenv.IS_WINDOWS:
-            lay.addWidget(self.inject_row)
-        supports_inject = getattr(self.app.panel, "supports_inject", lambda: False)()
-        self.inject_row.setVisible(supports_inject)
-
-        # 只在注入模式显示：这一行回答"生效了吗"和"怎么彻底卸掉"两个必然会问的问题
-        self.inject_note = QLabel("已生效：任务栏背景交给壁纸，图标原样。资源管理器重启后会自动重连；"
-                                  "想彻底卸掉这份组件，重启一次资源管理器即可。", page)
-        self.inject_note.setWordWrap(True)
-        self.inject_note.setStyleSheet("color:%s;font-size:10.5px;" % pal.muted.name())
-        self.inject_note.setVisible(False)
-        if not sysenv.IS_WINDOWS:
-            lay.addWidget(self.inject_note)
-
-        # 自动隐藏（Windows 独有）：这是外部程序唯一能做到"图标零损失"的办法
-        self.autohide_row = QWidget(page)
-        self.autohide_row.setStyleSheet("background:transparent;")
-        r0 = QHBoxLayout(self.autohide_row)
-        r0.setContentsMargins(0, 0, 0, 0)
-        r0t = QVBoxLayout()
-        r0t.setSpacing(1)
-        a0 = QLabel("自动隐藏任务栏")
-        a0.setStyleSheet("color:%s;font-size:13px;font-weight:600;" % pal.text.name())
-        b0 = QLabel("整条让给壁纸，鼠标碰到屏幕底边才滑出来；图标零损失，随时可关")
-        b0.setWordWrap(True)
-        b0.setStyleSheet("color:%s;font-size:10.5px;" % pal.muted.name())
-        r0t.addWidget(a0)
-        r0t.addWidget(b0)
-        r0.addLayout(r0t, 1)
-        self.sw_autohide = Switch(pal)
-        self.sw_autohide.toggled.connect(self._on_autohide)
-        r0.addWidget(self.sw_autohide, 0, Qt.AlignTop)
-        if not sysenv.IS_WINDOWS:
-            lay.addWidget(self.autohide_row)
-        self.autohide_row.setVisible(self.app.panel.supports_autohide())
-
-        # 下面这一组是"整窗淡出"：自动隐藏开着时整组收起，两套机制不叠加
+        # 下面这一组是透明度主体：滑块 + 四个材质预设 + 预览
         self.fade_box = QWidget(page)
         self.fade_box.setStyleSheet("background:transparent;")
         fb = QVBoxLayout(self.fade_box)
@@ -575,8 +523,7 @@ class MainWindow(QWidget):
 
         self.preview = GlassPreview(pal)
         fb.addWidget(self.preview)
-        if not sysenv.IS_WINDOWS:
-            lay.addWidget(self.fade_box)
+        lay.addWidget(self.fade_box)
 
         # 玻璃质感
         self.glass_row = QWidget(page)
@@ -597,20 +544,9 @@ class MainWindow(QWidget):
         self.sw_glass = Switch(pal)
         self.sw_glass.toggled.connect(self._on_glass)
         row1.addWidget(self.sw_glass, 0, Qt.AlignTop)
-        # 玻璃质感是麒麟特有的系统磨砂开关，Windows 上整行不进布局：
-        # 留着它只会让人以为"半透明 + 玻璃质感"能叠着调。
-        if not sysenv.IS_WINDOWS:
-            lay.addWidget(self.glass_row)
+        lay.addWidget(self.glass_row)
 
-        # 和第三方任务栏美化工具抢同一块任务栏，只能二选一
-        self.tools_hint = QLabel("", page)
-        self.tools_hint.setWordWrap(True)
-        self.tools_hint.setFont(pal.font_mono(9.5))
-        self.tools_hint.setStyleSheet("color:%s;" % pal.accent.name())
-        self.tools_hint.setVisible(False)
-        lay.addWidget(self.tools_hint)
-
-        # 磨砂强度（Windows 只有系统 Acrylic 一档，整行不显示）
+        # 磨砂强度
         self.blur_row = QWidget(page)
         self.blur_row.setStyleSheet("background:transparent;")
         row2 = QHBoxLayout(self.blur_row)
@@ -632,18 +568,9 @@ class MainWindow(QWidget):
         self.blur_row.setVisible(self.app.panel.supports_blur_level())
         lay.addWidget(self.blur_row)
         lay.addSpacing(4)
-        if sysenv.IS_WINDOWS:
-            # 档位制之后这些旧控件在 Windows 上不再进布局。上面已把它们挂到
-            # page 名下（防止变成顶层窗口乱飘），这里再统一隐藏——否则没进
-            # 布局的可见子控件会默认挤在页面 (0,0) 互相叠着。麒麟路径走
-            # addWidget，不受影响。
-            for w in (self.pct, self.inject_row, self.inject_note,
-                      self.autohide_row, self.fade_box, self.glass_row):
-                w.hide()
-        else:
-            lay.addWidget(self._hint_card(
-                "磨砂由系统合成器（ukui-kwin）渲染。任务栏没变化时先确认两件事："
-                "合成器在运行；控制中心 → 个性化 → 特效 处于开启状态。"))
+        lay.addWidget(self._hint_card(
+            "磨砂由系统合成器（ukui-kwin）渲染。任务栏没变化时先确认两件事："
+            "合成器在运行；控制中心 → 个性化 → 特效 处于开启状态。"))
         lay.addStretch(1)
 
         self.panel_status = QLabel("")
@@ -1044,12 +971,15 @@ class MainWindow(QWidget):
         p.end()
 
     # -- 数据刷新 -----------------------------------------------------------
-    def refresh(self):
-        cfg = self.cfg
+    def _refresh_panel_ui(self):
+        """任务栏页的状态回填。两平台控件完全不同，各回填各的。"""
+        if sysenv.IS_WINDOWS:
+            self._apply_mode_ui()
+            return
         lo = int(round(self.app.panel.min_alpha() * 100))
         hi = int(round(self.app.panel.max_alpha() * 100))
-        # 配置里可能存着后端做不到的值（老版本拖到 0，而 Windows 下限是 10%）。
-        # 先夹到范围内再显示，否则会出现"数字 0% 但滑块停在 10%"的自相矛盾。
+        # 配置里可能存着后端做不到的值（比如老版本拖到 100，而开了玻璃后上限 92%）。
+        # 先夹到范围内再显示，否则会出现"数字 100% 但滑块停在 92%"的自相矛盾。
         alpha = max(lo, min(hi, int(round(self.app.panel.get_alpha() * 100)))) / 100.0
         self.slider.blockSignals(True)
         self.slider.setRange(lo, hi)
@@ -1058,13 +988,14 @@ class MainWindow(QWidget):
         self._sync_panel(alpha)
 
         self.sw_glass.set_silent(self.app.panel.glass_on())
-        # Windows 上"玻璃质感"这个开关没有可见效果（系统磨砂由透明效果开关控制），
-        # 藏起来，别留一个按了没反应的开关。
-        self.glass_row.setVisible(not sysenv.IS_WINDOWS)
         self._apply_mode_ui()
         lv = self.app.panel.blur_level()
         for k, b in self.blur_btns.items():
             b.setChecked(k == lv)
+        self.blur_row.setVisible(self.app.panel.supports_blur_level())
+
+    def refresh(self):
+        self._refresh_panel_ui()
 
         data = self.app.org.summary()
         for cat in rules.CATEGORY_ORDER:
@@ -1113,11 +1044,9 @@ class MainWindow(QWidget):
         except Exception:
             self.sw_virtual.set_silent(False)
 
-        self.hotkey_lb.setText("%s  ·  循环切换四档材质" % self.app.hotkey_pretty())
-        try:
-            self.blur_row.setVisible(self.app.panel.supports_blur_level())
-        except Exception:
-            pass
+        self.hotkey_lb.setText(
+            "%s  ·  %s" % (self.app.hotkey_pretty(),
+                           "开关任务栏自动隐藏" if sysenv.IS_WINDOWS else "循环切换四档材质"))
         self.ver_lb.setText("v%s · %s" % (VERSION, os.path.basename(self.app.org.root)))
         self.rail_tip.setText("归档位置\n%s" % self.app.org.root.replace(
             os.path.expanduser("~"), "~"))
@@ -1210,114 +1139,33 @@ class MainWindow(QWidget):
         self._commit_alpha()
 
     def _on_autohide(self, on):
-        """自动隐藏与整窗淡出互斥：切过去之前先把对方的痕迹摘干净。"""
+        """自动隐藏是 Windows 版唯一能碰的任务栏外观，开关都即时生效。"""
+        panel = self.app.panel
         try:
-            self.app.panel.set_taskbar_mode(
-                self.app.panel.MODE_AUTOHIDE if on else self.app.panel.MODE_FADE)
+            panel.set_taskbar_mode(
+                panel.MODE_AUTOHIDE if on else getattr(panel, "MODE_NORMAL", "normal"))
             self.app.save_cfg()
-            if not on:
-                # 关掉自动隐藏后回到淡出模式，滑块的值原样恢复
-                self._apply_slider_range()
-                self._sync_panel(self.app.panel.get_alpha())
             self._apply_mode_ui()
             self.panel_status.setText(
                 "任务栏已设为自动隐藏：鼠标碰到屏幕底边才会滑出来" if on
-                else "任务栏已恢复常驻，外观由下面的滑块控制")
+                else "任务栏已恢复常驻")
         except Exception as e:
+            self._apply_mode_ui()      # 以真实状态回同步，别让开关停在错的位置
             self.panel_status.setText("设置失败：%s" % e)
-
-    def _on_inject(self, on):
-        """真·全透明：走注入。失败时把开关弹回去并把原因说清楚，不留假状态。"""
-        try:
-            if on:
-                self.panel_status.setText("正在把透明组件送进资源管理器……")
-                QApplication.processEvents()      # 注入要等对方回应，先让这句话上屏
-                self.app.panel.set_taskbar_mode(self.app.panel.MODE_INJECT)
-            else:
-                self.app.panel.set_taskbar_mode(self.app.panel.MODE_FADE)
-            self.app.save_cfg()
-            if not on:
-                self._apply_slider_range()
-                self._sync_panel(self.app.panel.get_alpha())
-            self._apply_mode_ui()
-            self.panel_status.setText(
-                "任务栏已完全透明：背景交给壁纸，图标不受影响。"
-                "资源管理器重启后会自动重连" if on
-                else "已恢复：透明画刷已还回系统，任务栏回到下面的滑块控制")
-        except Exception as e:
-            self.panel_status.setText("设置失败：%s" % e)
-            self._apply_mode_ui()          # 以真实状态回同步，别让开关停在"开"
-
-    def _on_style(self, key=None):
-        """点档位胶囊切档。失败（注入被拦、组件被删）就把选中态拨回真实档位，
-        不留假选中。"""
-        if not key:
-            return
-        try:
-            label = dict((k, l) for k, l, _v in self.app.panel.STYLES).get(key, key)
-            if key != "solid":
-                self.panel_status.setText("正在应用「%s」……" % label)
-                QApplication.processEvents()    # 注入要等对方回应，先让这句话上屏
-            self.app.panel.set_style(key)
-            self.app.save_cfg()
-            self._apply_mode_ui()
-            self.panel_status.setText("任务栏外观已设为「%s」" % label)
-        except Exception as e:
-            self.panel_status.setText("设置失败：%s" % e)
-            self._apply_mode_ui()
 
     def _apply_mode_ui(self):
-        """按当前实际状态同步界面：开关位置、各组是否可见、第三方工具提示。"""
+        """按后端真实状态回填界面，不信界面自己的记忆。
+
+        麒麟页没有需要互斥的形态（滑块就是全部），所以只在 Windows 上做事。
+        """
+        if not sysenv.IS_WINDOWS:
+            return
         try:
-            auto = bool(self.app.panel.get_autohide()) if self.app.panel.supports_autohide() else False
+            auto = bool(self.app.panel.get_autohide())
         except Exception:
             auto = False
-        try:
-            mode = self.app.panel.taskbar_mode()
-        except Exception:
-            mode = "fade"
-        inj = mode == getattr(self.app.panel, "MODE_INJECT", "inject")
-
-        # Windows：档位条。档位由后端 current_style() 推导，不信界面自己的
-        # 记忆——注入失败时后端会把配置退回，选中态必须跟着退。
-        if hasattr(self, "style_chips"):
-            try:
-                key = self.app.panel.current_style()
-            except Exception:
-                key = "solid"
-            self.style_chips.set_current(key)
-
         if hasattr(self, "sw_autohide"):
             self.sw_autohide.set_silent(auto)
-        if hasattr(self, "sw_inject"):
-            self.sw_inject.set_silent(inj)
-        # 下面这批控件在 Windows 上已被「档位下拉」整体取代（见上方构建处的
-        # 隐藏逻辑）。它们不在布局里，一旦 setVisible(True) 就会全部叠在页面
-        # (0,0) 互相糊成一团——所以这些显隐切换只允许麒麟走，Windows 永远藏。
-        if not sysenv.IS_WINDOWS:
-            if hasattr(self, "inject_note"):
-                self.inject_note.setVisible(inj)
-            if hasattr(self, "autohide_row"):
-                # 注入模式下另外两套都收起：同时出现只会让人以为能叠着用
-                self.autohide_row.setVisible(self.app.panel.supports_autohide() and not inj)
-            if hasattr(self, "fade_box"):
-                self.fade_box.setVisible(not auto and not inj)
-            if hasattr(self, "pct"):
-                self.pct.setVisible(not auto and not inj)
-            if hasattr(self, "glass_row"):
-                self.glass_row.setVisible(not inj)      # 玻璃质感对注入模式没意义
-        if hasattr(self, "tools_hint"):
-            try:
-                tools = self.app.panel.running_taskbar_tools()
-            except Exception:
-                tools = []
-            if tools:
-                # 只说是"第三方工具"，不点名：这页是给普通用户看的，
-                # 点名既没必要，也容易让人以为必须装那个东西。
-                self.tools_hint.setText(
-                    "检测到有第三方任务栏美化工具正在运行：它和本工具改的是同一块任务栏，"
-                    "两者同时启用会互相覆盖，建议只留一个")
-            self.tools_hint.setVisible(bool(tools))
 
     def _on_glass(self, on):
         self.app.panel.set_glass(on)
@@ -1335,6 +1183,8 @@ class MainWindow(QWidget):
 
     def _apply_slider_range(self):
         """玻璃开启时把滑块上限钳到 92%，别让用户拉到系统根本达不到的档位。"""
+        if not hasattr(self, "slider"):      # Windows 页没有滑块，也就没有上限可钳
+            return
         try:
             top = int(round(self.app.panel.max_alpha() * 100))
         except Exception:

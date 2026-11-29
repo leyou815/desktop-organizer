@@ -322,7 +322,7 @@ class PanelCore(object):
 
 
 def get_backend(cfg):
-    """按平台选任务栏后端：麒麟走 gsettings，Windows 走亚克力 API。"""
+    """按平台选任务栏后端：麒麟走 gsettings，Windows 只提供自动隐藏。"""
     if sysenv.IS_WINDOWS:
         from panel_win import PanelWin
         return PanelWin(cfg)

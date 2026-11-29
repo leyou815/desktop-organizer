@@ -5,10 +5,11 @@
 """
 import ctypes
 import ctypes.wintypes as wt
+import os
 import sys
 import time
 
-sys.path.insert(0, __file__.rsplit("\\", 2)[0] + "\\inject")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shot import BI, BIH  # noqa: E402
 from PIL import Image  # noqa: E402
 

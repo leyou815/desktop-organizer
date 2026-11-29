@@ -155,10 +155,13 @@ def cmd_stat():
     data = org.summary()
     print("桌面：      %s" % org.desktop)
     print("归档位置：  %s" % org.root)
-    print("任务栏：    %d%%  ·  磨砂%s  ·  %s\n"
-          % (int(pnl.get_alpha() * 100),
-             {1: "低", 2: "中", 3: "高"}.get(pnl.blur_level(), "?"),
-             "玻璃质感开" if pnl.glass_on() else "玻璃质感关"))
+    if sysenv.IS_WINDOWS:
+        print("任务栏：    %s\n" % ("自动隐藏" if pnl.get_autohide() else "常驻"))
+    else:
+        print("任务栏：    %d%%  ·  磨砂%s  ·  %s\n"
+              % (int(pnl.get_alpha() * 100),
+                 {1: "低", 2: "中", 3: "高"}.get(pnl.blur_level(), "?"),
+                 "玻璃质感开" if pnl.glass_on() else "玻璃质感关"))
     for cat in rules.CATEGORY_ORDER:
         n = rules.count_items(cat, data.get(cat, []))
         print("  %-6s %3d %s" % (cat, n, "" if n else "（空）"))
@@ -168,13 +171,13 @@ def cmd_stat():
 
 def cmd_panel(value):
     cfg, _, pnl = _ctx()
-    # 自动隐藏和整窗淡出互斥：命令行显式设了透明度，就理解为要回淡出模式，
-    # 否则写进去的数值会被 autohide 模式直接忽略，看起来像"设了没反应"。
-    try:
-        if pnl.taskbar_mode() != pnl.MODE_FADE:
-            pnl.set_taskbar_mode(pnl.MODE_FADE)
-    except Exception:
-        pass
+    if sysenv.IS_WINDOWS:
+        # Windows 版没有任务栏透明度（Win11 的任务栏背景由 explorer 内部绘制，
+        # 外部改不动，原因见 panel_win 模块注释）。给张菜单，别让人以为参数写错了。
+        print("Windows 版不提供任务栏透明度。可用的只有：\n"
+              "  zhengli autohide on   开启任务栏自动隐藏\n"
+              "  zhengli autohide off  恢复常驻")
+        return 2
     try:
         v = pnl.set_alpha(float(value) / 100.0)
     except PanelError as e:
@@ -194,18 +197,20 @@ def cmd_autohide(value):
     if not pnl.supports_autohide():
         print("当前平台没有这个选项（麒麟用 panel 命令直接调透明度）")
         return 2
-    pnl.set_taskbar_mode(pnl.MODE_AUTOHIDE if value == "on" else pnl.MODE_FADE)
+    pnl.set_taskbar_mode(pnl.MODE_AUTOHIDE if value == "on"
+                         else getattr(pnl, "MODE_NORMAL", "normal"))
     appcfg.save(cfg)
-    if value == "on":
-        print("任务栏已设为自动隐藏（鼠标碰底边才出来）")
-    else:
-        print("任务栏恢复常驻，透明度 %d%%" % int(round(pnl.get_alpha() * 100)))
+    print("任务栏已设为自动隐藏（鼠标碰底边才出来）" if value == "on"
+          else "任务栏已恢复常驻")
     return 0
 
 
 def cmd_glass(state):
     cfg, _, pnl = _ctx()
     on = state == "on"
+    if sysenv.IS_WINDOWS:
+        print("Windows 版没有玻璃质感开关（任务栏外观由系统统一控制）")
+        return 2
     pnl.set_glass(on)
     appcfg.save(cfg)
     try:

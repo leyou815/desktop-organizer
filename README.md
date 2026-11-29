@@ -1,6 +1,6 @@
 # 桌面整理 · Desktop Organizer
 
-一个托盘小工具，干三件事：**调任务栏透明度**、**一键把桌面文件收进抽屉**、**截屏加标注并贴到屏幕上**。
+一个托盘小工具，干三件事：**一键把桌面文件收进抽屉**、**截屏加标注并贴到屏幕上**、**调任务栏外观**（麒麟：透明度与磨砂；Windows：自动隐藏）。
 外带一个从屏幕右边缘滑出的抽屉，带模糊搜索（支持拼音首字母）和批量处理。
 
 一套代码，两个平台：**银河麒麟 V10（UKUI）** 与 **Windows 10/11**。
@@ -13,56 +13,34 @@
 
 ### 1. 任务栏外观
 
-**麒麟**：滑块 0–100%，写 `gsettings`，**背景真透明、图标清晰**，改完立刻生效。
+**麒麟**：滑块 0–100%，写 `gsettings`，**背景真透明、图标清晰**，改完立刻生效；
+「玻璃质感」开关会把磨砂（毛玻璃）常驻，并把透明度上限压到 92%，避免变成实心色块。
 
-**Windows**：横排六个圆角按钮**单选**，点一下立刻生效（切换时自动把别的形态摘干净），页面没有多余说明文字：
+**Windows**：只提供**系统原生的自动隐藏** —— 整条让给壁纸，鼠标碰到屏幕底边才滑出来，
+图标零损失、随时可关。
 
-| 按钮 | 背景浓度 | 效果 |
-|---|---|---|
-| **无痕** | 0% | 背景整块去掉、透出壁纸，**图标原样清晰**（要往 explorer 送组件；杀软可能拦；彻底卸载需重启资源管理器） |
-| **轻纱** | 15% | 极淡，几乎全透 |
-| **薄雾** | 35% | 淡，明显透出壁纸 |
-| **磨砂** | 60% | 中等 |
-| **浓雾** | 80% | 较实，接近原样 |
-| **凝实** | 100% | 还原系统默认外观 |
-
-五档半透明都是注入压背景 `Opacity`，**背景变淡、图标和文字始终清晰**；只有组件缺失时才退回整窗淡出（图标会跟着变淡、下限 55%）。标题下方那行小字写的是「只影响任务栏，退出程序自动还原」。
-
-- 检测到有第三方任务栏美化工具在运行时给出提示：两者改的是同一块任务栏，同时开启会互相覆盖
-
-> **为什么只有注入能做到「背景透、图标清晰」**
+> **为什么 Windows 版没有任务栏透明**
 >
-> 任务栏背景不是一个窗口颜色，而是 explorer 进程里的一块 XAML `Rectangle`
-> （元素名 `BackgroundFill`），和图标画在**同一棵视觉树**上。实测（Win11 10.0.26200）
-> 隐藏背景所在的子窗口 `DesktopWindowContentBridge`，结果整条变纯色 103、
-> 标准差 0.00、图标对比度 0.0 —— 背景和图标拆不开。所以进程外的路全死了：
+> Win11 的任务栏背景由 explorer 进程内的 XAML 视觉树绘制，和图标画在同一层里，
+> 外部程序改不动。下面每一条都在本机（Win11 10.0.26200 / 25H2）实测过，取样任务栏
+> 2560×60 物理像素，均亮度 / 标准差 / 图标对比度三指标都不动：
 >
 > | 尝试 | 结果 |
 > |---|---|
-> | `SetWindowCompositionAttribute`：AccentState 0~5 × alpha 0/128/255 | 仅 state 2 拉动 4 级（37.32→41.57），其余零变化 |
+> | `SetWindowCompositionAttribute`：AccentState 0~5 × 各种 GradientColor | 零变化 |
 > | `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE = 2/3/4)` | HRESULT=0，零变化 |
-> | `DwmEnableBlurBehindWindow` | 38.09 → 39.68，噪声级 |
-> | 注册表 `TaskbarAcrylicOpacity`（0 / 200，各重启一次 explorer） | 零变化 |
+> | `DwmEnableBlurBehindWindow` | 噪声级（38.09 → 39.68） |
+> | 注册表 `TaskbarAcrylicOpacity`（各重启一次 explorer） | 零变化 |
 > | 色键透明（`WS_EX_LAYERED` + `LWA_COLORKEY`） | 零变化，DComp 内容不走重定向表面 |
+> | 隐藏背景所在的子窗口 `DesktopWindowContentBridge` | 整条变纯色，**图标一起消失** |
+> | 整窗 alpha（`SetLayeredWindowAttributes`） | 能透，但图标文字等比变淡，55% 以下看不清 |
 >
-> 那类第三方工具的做法是注入：`SetWindowsHookEx` 把 DLL 送进 explorer，经 XAML
-> Diagnostics 拿到视觉树，把 `BackgroundFill` 的 `Fill` 换成空画刷。
-> **本工具也走这条路**——`inject/` 是一个零依赖的 Rust DLL，机制相同、
-> 代码自己写。实测：背景真的消失（任务栏与上方壁纸像素连续，无台阶），
-> 图标不受影响，随时可还原。
+> 唯一能做到「背景透、图标清晰」的路是往 explorer 注入 DLL、改 XAML 元素的画刷，
+> 第三方任务栏美化工具走的就是这条。1.0.1 也试过（零依赖 Rust DLL + XAML Diagnostics），
+> 在 25H2 上无法稳定复现；而且它需要无签名 DLL、会被杀软拦、卸载还得重启资源管理器。
+> **1.0.2 起这条功能线从 Windows 版整条移除**，只留自动隐藏。
 >
-> **「半透明」也走注入**：不摘画刷，而是给 `BackgroundFill` /
-> `BackgroundStroke` 这块矩形（`IUIElement::put_Opacity`）设透明度——图标不在
-> 这个元素里，所以背景变淡、图标不动。槽位编号是用 `tools/winmd_dump.py` 从
-> `Windows.UI.Xaml.winmd` 的元数据里查出来的（`put_Opacity` 在 slot 10），
-> 不靠猜——猜错一格就会调到别的方法上，explorer 直接崩。
->
-> 代价说清楚：DLL 没有代码签名，部分杀软会拦这类"往 explorer 注入"的行为
-> （本机实测：火绒 `HipsDaemon`/`HipsTray` 在运行、默认策略下**没有拦**；更严格的
-> 自定义规则仍可能弹窗，遇到就把本程序加信任）；
-> `InitializeXamlDiagnosticsEx` 会把 DLL 钉在 explorer 里（文件删不掉），
-> 想彻底卸掉就重启一次资源管理器。这些都在界面上写明了。
-
+> 想要淡一点的观感，用系统自带的：设置 → 个性化 → 颜色 → 透明效果。
 
 ![任务栏](assets/main-panel.png)
 
@@ -144,7 +122,7 @@
 
 | 能力 | 麒麟 V10 SP1（UKUI） | Windows 11（10.0.26200） |
 |---|---|---|
-| 任务栏外观 | `gsettings` 三键（0~100%），背景真透明图标清晰 | **无痕 / 轻纱 / 薄雾 / 磨砂 / 浓雾 / 凝实** 六档单选（注入，图标不受影响）已实测；整窗淡出只作组件缺失时的兜底。Win10 走 accent，可做到背景透、图标清晰 |
+| 任务栏外观 | `gsettings` 三键（0~100%），背景真透明图标清晰 | **只提供系统原生的自动隐藏**（`ABM_SETSTATE`，已实测）。任务栏透明在 Win11 上做不到，原因见上表 |
 | 桌面文件整理 | ✅ 已实测 | 逻辑平台无关，自检通过（未做真实整理） |
 | 抽屉 / 搜索 / 托盘 | ✅ 已实测 | 托盘可用性自检通过 |
 | 桌面图标（应用） | `.desktop` | `.lnk` / `.url`（图标读取已实测） |
@@ -155,7 +133,7 @@
 
 > **关于 Windows 版**：已在 Windows 11（内部版本 26200）+ Python 3.13 + PyQt 5.15.11
 > 上跑过 [`tools/selftest_win.py`](tools/selftest_win.py)，**12/12 项全部通过**：
-> 任务栏窗口、亚克力 API 与贴附、注册表读写、托盘、`.lnk` 图标、热键注册都正常。
+> 任务栏窗口、亚克力 API、注册表读写、托盘、`.lnk` 图标、热键注册都正常。
 > 换其它 Windows 版本后仍建议跑一次自检，把生成的 `selftest.txt` 贴到 issue 里。
 
 ## 快速开始
@@ -189,10 +167,8 @@ python install_windows.py
 build_windows.bat
 ```
 
-> 打包前必须存在 `tap\do_inject.dll`（任务栏「完全透明」用的注入组件）。
-> 仓库里已经带了一份编好的，直接打包即可；想从源码重编就装好 Rust 后跑
-> `inject\build.bat`（`cargo build --release` 后自动拷到 `tap\`）。
-> 源码在 `inject\src\lib.rs`，零第三方 crate，rustc 自带链接器就能出 DLL。
+> 打包只需要 Python 与 PyInstaller。1.0.2 起 Windows 版不再带注入组件
+> （`tap\do_inject.dll` 已移除），打包脚本里的那一步检查也一并去掉了。
 
 卸载：`python uninstall_windows.py`（只删程序，已归档的文件不动）
 
@@ -459,7 +435,7 @@ zhengli snip            # 截图（主程序没在跑也能用）
 zhengli pin             # 贴图：没有贴图时贴剪贴板，有贴图时显示/隐藏切换
 zhengli snipkeys off    # 关掉截图快捷键，把 F1/F3 还给别的程序
 zhengli stat            # 两个模块的状态一起看
-zhengli panel 55        # 任务栏透明度 55%
+zhengli panel 55        # 任务栏透明度 55%（仅麒麟；Windows 会提示不支持）
 zhengli glass on|off    # 玻璃质感开关
 zhengli autostart on|off
 zhengli diagnose        # 环境诊断
@@ -474,43 +450,24 @@ UI（`ui_main.py` / `ui_drawer.py`）完全平台无关。
 
 | 关注点 | 麒麟 | Windows |
 |---|---|---|
-| 任务栏透明度 | `org.ukui.control-center.personalise:transparency`（0~1），写入实时生效 | 六档单选背后是两种形态互斥：注入（`tap/do_inject.dll` + XAML Diagnostics，摘画刷=无痕 / 压背景 Opacity=其余四档 / 还原=凝实）、兜底的 `WS_EX_LAYERED` + `SetLayeredWindowAttributes` 整窗 alpha；自动隐藏能力仍保留在后端与命令行，界面不显示；Win10 另有 `ACCENT_POLICY` 的 alpha（0~255） |
-| 磨砂强度 | `personalise:blurry` 有低/中/高三档 | 无对应概念，该行控件在 Windows 上自动隐藏 |
-| 玻璃质感开关 | `effect=true`、`enabled-global-blur=true`、`blurry` 三项每次重写 | **自动隐藏**：任务栏的磨砂由系统「透明效果」统一控制，这个开关按了没有可见变化 |
-| 任务栏窗口 | QML 面板，改键即刷新 | `Shell_TrayWnd` + `Shell_SecondaryTrayWnd`；资源管理器重启后句柄失效，句柄变了重设，layered 位被冲掉也补回 |
+| 任务栏透明度 | `org.ukui.control-center.personalise:transparency`（0~1），写入实时生效 | **不提供**。Win11 的任务栏背景由 explorer 内的 XAML 绘制，进程外改不动；注入方案在 25H2 上不稳定，1.0.2 起整条移除（实测记录见上方表格） |
+| 磨砂强度 | `personalise:blurry` 有低/中/高三档 | 无对应概念，该行控件不显示 |
+| 玻璃质感开关 | `effect=true`、`enabled-global-blur=true`、`blurry` 三项每次重写 | 无对应概念，控件不显示 |
+| 任务栏形态 | 无（透明度本身就是"背景透"） | 自动隐藏 / 常驻两态：`SHAppBarMessage(ABM_SETSTATE)` 写回系统设置，重启后保留 |
 | 启动应用 | `Gio.DesktopAppInfo`（处理 `%U`、`Terminal=true`） | `os.startfile` |
 | 取图标 | `.desktop` 的 `Icon` 字段（主题名或绝对路径） | `QFileIconProvider`（读 shell 图标） |
 | 隐藏判定 | 点开头 | 点开头 + `FILE_ATTRIBUTE_HIDDEN/SYSTEM` |
 | 全局快捷键 | X11 `XGrabKey` + `QSocketNotifier` | `RegisterHotKey` + `QAbstractNativeEventFilter` |
 
-**为什么早期 Windows 只能整窗淡出**：`SetWindowCompositionAttribute` 长期被当成
-"任务栏透明"的正解（第三方任务栏美化工具早期确实这么干），但在 Win11 10.0.26200 上
-它打不穿 XAML 层 —— state 1/2/3/4/5 配任意 alpha，背景亮度只动 1~2 级；
-`DWMWA_SYSTEMBACKDROP_TYPE` 和注册表 `TaskbarAcrylicOpacity` 同样无效。
+**Windows 侧的设计取向**：既然透明做不稳，就不留"半截能用"的开关。
+界面只有自动隐藏一项，后端（`app/panel_win.py`）也只保留这一个能力，
+透明度相关的方法一律不实现——UI 层按平台分叉，Windows 根本不会去调它们。
+旧配置里遗留的 `taskbar_mode = inject` 会在启动时被迁移成 `normal`
+（`config.py` 的 `win_panel_v2` 标记，只做一次）。
 
-**现在有了第一条真正有效的**：`inject/` 里的 Rust DLL（零依赖手写 COM vtable，
-`crate-type = ["cdylib"]`，rustc 自带 lld 就能链接）由 `app/taskbar_tap.py` 通过
-`SetWindowsHookEx(WH_CALLWNDPROC)` 送进 explorer，走 XAML Diagnostics 拿到
-`Taskbar.TaskbarBackground` 下的 `BackgroundFill` / `BackgroundStroke` 两个 Rectangle，
-把 `Fill` 置空。要点都写在 `inject/src/lib.rs` 的注释里，其中两条最容易踩：
-
-- `IShape` 的 vtable 是 `IInspectable` 基类（`get_Fill` 在**第 6 槽**），而
-  `IXamlDiagnostics` 是 `: public IUnknown`（`GetIInspectableFromHandle` 在第 6 槽）——
-  两套规矩不能混用，混错的后果是 explorer 当场崩
-- 视觉树回调里不要同步碰 XAML 对象：回调只记 handle，用消息甩到 UI 线程的
-  消息循环（模块内建的 HWND_MESSAGE 窗口）里再动手
-
-注入除了「摘掉画刷」（完全透明）还多了一种用法：**留着画刷、只把这块
-矩形的 Opacity 压低**（`IUIElement::put_Opacity`，槽位从 `Windows.UI.Xaml.winmd`
-的元数据里查出，不靠猜）。图标不在 `BackgroundFill` 这个元素里，所以「半透明」
-做到了背景变淡、图标不动——这是整窗 alpha 永远做不到的。界面上的五档半透明
-（轻纱 15% / 薄雾 35% / 磨砂 60% / 浓雾 80%）全部走这条路；只有找不到注入组件时才退回
-整窗淡出，并且下限夹到 55%（再低图标就糊了）。
-
-兜底形态仍然保留，都不碰背景本身：
-**自动隐藏**（`ABM_SETSTATE`，整条让位给壁纸，图标零损失，实测即时生效、可逆；命令行 `zhengli autohide on` 仍可用，界面已不显示）和
-**整窗淡出**（`WS_EX_LAYERED` + `SetLayeredWindowAttributes`，线性可逆、退出时把扩展样式原样还回去，只在注入组件缺失时启用）。
-Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只压背景不动图标。
+历史上试过的路都记在 `app/panel_win.py` 的模块注释里，包括为什么不能用：
+AccentPolicy 打不穿 XAML 层、`DWMWA_SYSTEMBACKDROP_TYPE` 无响应、
+整窗 alpha 会把图标一起弄淡。想再看细节的，git 历史里有完整的注入版实现。
 
 ## 验证情况
 
@@ -544,44 +501,18 @@ Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只�
 | 撤销重做 | 画 2 笔 → undo 剩 1 → redo 回到 2，重做链在画新笔时清空 |
 
 **Windows 上已在 Windows 11（10.0.26200）实测**：自检 12/12 项通过，覆盖 Python/PyQt 版本、
-桌面目录、配置目录可写、注册表读写、任务栏窗口、亚克力 API、实际贴亚克力（60% / 88% 均成功并自动恢复）、
-桌面文件盘点、`.lnk` 图标、系统托盘、全局热键（Ctrl+Alt+G）、系统图标开关读取。
+桌面目录、配置目录可写、注册表读写、任务栏窗口、桌面文件盘点、`.lnk` 图标、系统托盘、
+全局热键（Ctrl+Alt+G）、系统图标开关读取。
 未覆盖的真实操作：一键整理的真实搬运、批量删除进回收站、截图框选的实际交互（这些逻辑平台无关）。
 
-任务栏半透明档的逐档像素实测（注入压背景 `Opacity`，取样任务栏中段 800×30 的平均亮度；
-本机壁纸在任务栏区域是深色）：
-
-| 按钮 | 无痕 | 轻纱 15% | 薄雾 35% | 磨砂 60% | 浓雾 80% | 凝实 100% |
-|---|---|---|---|---|---|---|
-| 实测亮度 | 17.1 | 47.1 | 87.6 | 138.2 | 178.6 | 219.1 |
-
-单调、近似线性；同一档连续读数逐位不变（XAML 不会把 Opacity 冲回去），切换与还原逐档验证。
-
-整窗淡出（组件缺失时的兜底，取样同区域；Windows 界面已无滑块，只能通过配置/老档位触发）：
-
-| alpha | 10% | 28% | 52% | 72% | 90% | 100% |
-|---|---|---|---|---|---|---|
-| 实测亮度 | 51.6 | 86.1 | 132.1 | 168.9 | 201.0 | 217.5 |
-
-单调、近似线性；alpha 下限 10%（再低图标文字就糊了）。
-退出时扩展样式精确还原：`0x00000088` → 加 layered 变成 `0x00080088` → restore 回到 `0x00000088`。
+**自动隐藏实测**（1.0.2）：`zhengli autohide on` → `SHAppBarMessage(ABM_GETSTATE)` 读回
+`ABS_AUTOHIDE` 位为 1，任务栏整条让位给壁纸；`off` 读回 0、恢复常驻。
+两端都即时生效、可反复切换，重启后保留（写的是系统自己的任务栏设置）。
 
 > **加固**（来自实际踩到的坑）：公共桌面默认不纳入整理；搬运"非用户桌面"的目录前
 > 先写一个临时文件探一次写权限，探不通就整批跳过并逐条提示；程序自己所在的目录永不搬
 > （从桌面跑源码时，项目文件夹就是它的家）；`~$xxx.docx` 这类 Office 锁文件不再被当普通文档归类。
 > 任务栏页的文案也按平台分开了——Windows 上不再显示 ukui-kwin 的排查指引。
-
-> **透明度调节**（早期修的是"不起作用"）：旧实现把 alpha 映射成亚克力 `GradientColor`
-> 的 RGB 明度，但 Win11 26200 上那个颜色贴到任务栏只能拉动 23 级灰度，拖滑块几乎没反应。
-> 现在改成 layered 窗口 + `SetLayeredWindowAttributes`，10%–100% 全程可调、线性、可逆。
-> 顺带：Windows 上那个按了没有可见变化的「玻璃质感」开关自动隐藏；滑块范围和显示值
-> 跟着后端真实上下限走，不会再出现"数字 0% 但滑块停在 10%"。
-
-> **把这件事查到底了**：参考公开的第三方任务栏工具实现思路确认，真透明是在 explorer
-> 进程内换掉任务栏背景 XAML `Shape` 的 `Fill`，外部 API 够不着。所以 Windows 侧改成
-> 两种形态二选一 —— 新增「自动隐藏」（`ABM_SETSTATE`，图标零损失），保留「整窗淡出」，
-> 并检测第三方任务栏工具避免互相覆盖。测量方法也修了：之前有几个实验脚本
-> 没做 DPI 感知，取样落在了壁纸上，读数当然不动；对齐物理像素后数据才可信。
 
 > **公共桌面**：图标终于收得进来了。以前「公共桌面默认不整理」是上一个版本
 > 为防事故做的保守选择（那个目录"删得掉、写不回"，一度让 20 个图标卡在抽屉里）。
@@ -592,33 +523,13 @@ Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只�
 > 老配置用 `cfg_ver` 迁移一次（那个 `0` 是当年的默认值、不是用户的选择），
 > 设置页开关仍可随时关掉。
 
-> **半透明**：也做到"背景淡、图标实"了。原来半透明只有整窗 alpha 一条路，
-> 图标跟着变淡、55% 以下没法看。这次给注入组件加了第二种用法：不摘画刷，
-> 给 `BackgroundFill` / `BackgroundStroke` 这块矩形设 `Opacity`，图标不在那个元素里
-> 所以原样清晰。`put_Opacity` 的槽位（第 10 格）和 `IUIElement` 的 IID 都是从
-> `Windows.UI.Xaml.winmd` 元数据里解出来的（`tools/winmd_dump.py`），不再靠猜。
-> 界面按用户要求改成六颗横排圆角单选按钮：无痕/轻纱/薄雾/磨砂/浓雾/凝实
-> （替代原来的滑块 + 下拉 + 开关），页面不放多余解释文字。
-> 实测六档亮度单调近似线性、连续读数不变、档间切换与还原正常。
-
-> **Windows**：也做到「真·完全透明」了。上一版说"本工具不注入"，
-> 这次把注入做出来了：`inject/` 是一个零依赖 Rust DLL，走 XAML Diagnostics（和
-> 同类第三方工具同一机制，代码重写），由 `app/taskbar_tap.py` 用钩子送进 explorer，
-> 把 `BackgroundFill` / `BackgroundStroke` 的 `Fill` 置空，原画刷带引用存着以便还原。
-> 实测（2560×1440 @125%）：任务栏区域与上方壁纸像素完全连续、无台阶，图标不受影响；
-> 还原后回到原来的亚克力底色。踩坑记录留在 `inject/src/lib.rs`：
-> `IShape` 的 vtable 是 `IInspectable` 基类（`get_Fill` 在第 6 槽），按 `IUnknown`
-> 算成第 3 槽会调到 `GetIids`、往野指针写 IID 数组，explorer 当场崩；
-> 视觉树回调里不能同步碰 XAML 对象，得把 handle 甩到 UI 线程消息循环再动手。
-> 顺带修了两个存量问题：explorer 会把 `WS_EX_LAYERED` 加回去但 alpha 归 255，
-> 现在巡检比 alpha 而不是只比标志位；程序被强杀后残留的透明画刷，下次启动会先清一次。
-
 ## 已知限制
 
-1. **半透明依赖注入组件**：图标清晰是靠注入压背景做到的；如果组件缺失或被杀软删掉，
-   半透明会退回整窗淡出（图标跟着变淡），且下限 55%。
-   想要"背景透、图标实"，请用六档中的「无痕 / 轻纱 / 薄雾 / 磨砂 / 浓雾」（注入）。
-2. Windows 没有"磨砂强度"分级，也没有可用的"玻璃质感"开关（按了没有可见变化），这两行控件会自动隐藏。
+1. **Windows 版没有任务栏透明**：Win11 的任务栏背景由 explorer 内部的 XAML 绘制，
+   外部程序改不动；唯一有效的注入方案在 25H2 上不能稳定复现，还要无签名 DLL、
+   会被杀软拦，1.0.2 起整条移除。Windows 侧只提供系统原生的自动隐藏；
+   想淡一点可以用系统的「设置 → 个性化 → 颜色 → 透明效果」。
+2. Windows 没有「磨砂强度」与「玻璃质感」这两项（那是麒麟 ukui 的设置），相关控件不显示。
 3. 文件分类靠扩展名，改了后缀会归错（文件夹按目录判断，快捷方式按类型判断，不受影响）。
 4. 「此电脑 / 回收站 / 主目录」不是文件，只能靠系统开关隐藏，无法真正归档。
 5. 桌面上若有链接指向被搬走的文件夹，链接会失效（链接本身不移动）。
@@ -626,11 +537,8 @@ Win10（build < 22000）保留 accent 分支，那边 alpha 真的有效，只�
 7. **截图只覆盖鼠标所在的那块屏幕**。多屏时不能跨屏拖一个选区——真要做需要多窗口联动，复杂度不值得。
 8. **桌面特效关闭时截出来可能是黑的**（拿不到桌面背景）。程序会提示，但不会替你打开特效。
 9. 截图复制到剪贴板依赖系统的剪贴板管理器（麒麟自带）。如果主程序退出后剪贴板内容消失，说明系统没有常驻管理器。
-10. **"只透背景 / 半透明不伤图标"必须注入 explorer，没有纯外部做法**：任务栏背景和图标在同一个 XAML
-    视觉树里（实测隐藏背景层连图标一起消失）。本工具自带一个注入组件来做到这点，
-    代价是：DLL 没有代码签名，部分杀软会拦；它会被 XAML 钉在 explorer 里（文件删不掉），
-    想彻底卸掉要重启一次资源管理器。不想注入就用「凝实」档或命令行 `zhengli autohide on`。
-11. **公共桌面（`C:\Users\Public\Desktop`）默认纳入整理**，但那个目录只给了删除权限、没给写入权限：
+10. **自动隐藏是系统设置**：程序只负责切换，退出时不会替你改回常驻——那本来就是你自己的一项系统设置。
+11. **公共桌面（`C://Users//Public//Desktop`）默认纳入整理**，但那个目录只给了删除权限、没给写入权限：
     撤销时图标会放回你自己的桌面，而不是公共桌面（要真的写回公共桌面，需要管理员）。
     设置里关掉「整理公共桌面快捷方式」可以恢复"只整理自己的桌面"。
 
@@ -663,10 +571,10 @@ python tools\selftest_win.py
 
 A small tray utility for **Kylin V10 (UKUI)** and **Windows 10/11** that does three things:
 
-1. **Taskbar transparency** — six single-select chips on Windows (from fully clear to fully
-   opaque, with four in-between levels); the background fades while icons stay sharp, achieved
-   by injecting a tiny component into explorer. On Kylin it drives
-   `org.ukui.control-center.personalise` gsettings (0-100%, background truly transparent, icons intact).
+1. **Taskbar appearance** — on Kylin it drives `org.ukui.control-center.personalise`
+   gsettings (0-100%, background truly transparent, icons intact). On Windows it offers the
+   system's native auto-hide only: Windows 11 draws the taskbar background and icons in the same
+   XAML visual tree inside explorer, so transparency cannot be applied from outside.
 2. **One-click desktop cleanup** — files stay on the desktop until you press the button,
    then get sorted into a hidden `.桌面抽屉` folder by type. Every move is logged and reversible.
 
@@ -684,7 +592,7 @@ no setup needed) from Releases, or run from source with Python 3.8+ and PyQt5
 (`pip install -r requirements.txt`). On Kylin: `bash install.sh`.
 
 Windows support was **verified on Windows 11 (build 26200)**: the self-test
-(`python tools/selftest_win.py`) passed 12/12 checks, including acrylic taskbar,
+(`python tools/selftest_win.py`) passed 12/12 checks, including the taskbar window,
 registry, tray, icons and hotkeys. Run it on other Windows builds too and share the
 generated `selftest.txt`. The UI is Chinese only.
 

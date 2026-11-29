@@ -53,19 +53,17 @@ class App(QObject):
         self.pal = Palette(system_is_dark())
         self._panel_ok = True
 
-        # 任务栏：先把玻璃质感摁住（特效 / 全局模糊 / 磨砂强度）
+        # 任务栏：麒麟侧先把玻璃质感摁住（特效 / 全局模糊 / 磨砂强度）。
+        # Windows 侧只提供自动隐藏，这三步是空实现，不会写任何系统设置。
         try:
             self.panel.probe_write()
             self.panel.apply_glass()
             self.panel.pin_popups()
         except PanelError as e:
-            # 注入模式下失败（杀软拦截、组件被删）不该把整个任务栏页判死刑：
-            # 另外两种形态仍然可用，界面必须能打开让人改回去。
-            if getattr(self.panel, "taskbar_mode", lambda: "")() == "inject":
-                self._panel_err = str(e)
-            else:
-                self._panel_ok = False
-                self._panel_err = str(e)
+            # 写系统设置失败不该把整个界面拦在门外：任务栏页还要能打开，
+            # 用户得看到原因、也还得能改回去。
+            self._panel_ok = False
+            self._panel_err = str(e)
 
         self.win = MainWindow(self)
         self.drawer = Panel(self.org, self.pal, cfg=self.cfg,
@@ -317,6 +315,22 @@ class App(QObject):
         return pretty_combo(self.cfg["general"].get("pin_hotkey", "F3"))
 
     def _cycle_material(self):
+        """Ctrl+Alt+G：麒麟循环切换四档材质；Windows 没有材质可调，改成开关自动隐藏。"""
+        if sysenv.IS_WINDOWS:
+            try:
+                on = not self.panel.get_autohide()
+                self.panel.set_taskbar_mode(
+                    self.panel.MODE_AUTOHIDE if on else self.panel.MODE_NORMAL)
+                self.save_cfg()
+                if self.tray:
+                    self.tray.showMessage(
+                        APP_NAME, "任务栏自动隐藏：%s" % ("开" if on else "关"),
+                        QSystemTrayIcon.Information, 1400)
+                self.win.refresh()
+            except Exception:
+                pass
+            return
+
         vals = [v for _, _, v in PRESETS]
         cur = self.panel.get_alpha()
         nxt = vals[0]

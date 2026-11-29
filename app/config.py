@@ -77,6 +77,19 @@ def load():
         cfg["general"]["hotkey_scheme"] = "snipaste"
         save(cfg)       # 迁移结果立刻落盘，否则下次启动会反复迁移、覆盖用户改过的键位
 
+    # 1.0.2 起 Windows 版不再提供任务栏透明：老配置里的 inject / fade 一律归成常驻，
+    # 注入浓度那个键也一并清掉。用独立标记判断"迁过没有"，不去动 CFG_VER——
+    # 动它会把下面的 public_desktop 重置一起带出来，用户手动关过的设置会被顶掉。
+    if "win_panel_v2" not in cfg["general"]:
+        mode = str(cfg["general"].get("taskbar_mode") or "").strip().lower()
+        if mode not in ("autohide", "normal"):
+            cfg["general"]["taskbar_mode"] = "normal"
+        if "inject_tint" in cfg["general"]:
+            del cfg["general"]["inject_tint"]
+        cfg["general"]["win_panel_v2"] = "1"
+        if os.path.isfile(CONFIG_FILE):
+            save(cfg)       # 迁完立刻落盘，否则下次启动会重判一遍
+
     # 公共桌面从"默认不扫"改成"默认扫"。老配置里那个 0 是当年的默认值、不是用户的选择，
     # 不迁过来的话设置页开关显示为关，用户会以为"我的工具收不进这些图标"。
     migrate = os.path.isfile(CONFIG_FILE) and old_ver != CFG_VER
