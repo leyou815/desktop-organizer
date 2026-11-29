@@ -77,12 +77,13 @@ def load():
         cfg["general"]["hotkey_scheme"] = "snipaste"
         save(cfg)       # 迁移结果立刻落盘，否则下次启动会反复迁移、覆盖用户改过的键位
 
-    # 1.0.2 起 Windows 版不再提供任务栏透明：老配置里的 inject / fade 一律归成常驻，
-    # 注入浓度那个键也一并清掉。用独立标记判断"迁过没有"，不去动 CFG_VER——
-    # 动它会把下面的 public_desktop 重置一起带出来，用户手动关过的设置会被顶掉。
+    # 1.0.2 起 Windows 版把任务栏整块删掉（页面、透明、自动隐藏都没有了）：
+    # 老配置里的 inject / fade 一律清成空，注入浓度那个键也一并删掉。
+    # 用独立标记判断"迁过没有"，不去动 CFG_VER——动它会把下面的 public_desktop
+    # 重置一起带出来，用户手动关过的设置会被顶掉。
     if "win_panel_v2" not in cfg["general"]:
         mode = str(cfg["general"].get("taskbar_mode") or "").strip().lower()
-        if mode not in ("autohide", "normal"):
+        if mode not in ("", "normal"):
             cfg["general"]["taskbar_mode"] = "normal"
         if "inject_tint" in cfg["general"]:
             del cfg["general"]["inject_tint"]

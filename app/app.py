@@ -3,7 +3,7 @@
 """
 桌面整理 —— 控制器
 
-一个进程里装三个模块：任务栏透明度、文件整理、截图贴图。
+一个进程里装三个模块：文件整理、截图贴图、任务栏外观（仅麒麟）。
 启动后进托盘（可在设置里改），托盘和主窗口是同一份状态的两种入口。
 """
 
@@ -49,21 +49,23 @@ class App(QObject):
         super(App, self).__init__()
         self.cfg = appcfg.load()
         self.org = Organizer(cfg=self.cfg)
+        # Windows 版没有任务栏功能（整页已删），后端对象是 None；
+        # 下面所有用到它的地方都按"可能没有"处理，不靠平台分支散落各处。
         self.panel = get_backend(self.cfg)
         self.pal = Palette(system_is_dark())
         self._panel_ok = True
 
-        # 任务栏：麒麟侧先把玻璃质感摁住（特效 / 全局模糊 / 磨砂强度）。
-        # Windows 侧只提供自动隐藏，这三步是空实现，不会写任何系统设置。
-        try:
-            self.panel.probe_write()
-            self.panel.apply_glass()
-            self.panel.pin_popups()
-        except PanelError as e:
-            # 写系统设置失败不该把整个界面拦在门外：任务栏页还要能打开，
-            # 用户得看到原因、也还得能改回去。
-            self._panel_ok = False
-            self._panel_err = str(e)
+        # 任务栏：先把玻璃质感摁住（特效 / 全局模糊 / 磨砂强度）。仅麒麟。
+        if self.panel is not None:
+            try:
+                self.panel.probe_write()
+                self.panel.apply_glass()
+                self.panel.pin_popups()
+            except PanelError as e:
+                # 写系统设置失败不该把整个界面拦在门外：任务栏页还要能打开，
+                # 用户得看到原因、也还得能改回去。
+                self._panel_ok = False
+                self._panel_err = str(e)
 
         self.win = MainWindow(self)
         self.drawer = Panel(self.org, self.pal, cfg=self.cfg,
@@ -88,12 +90,14 @@ class App(QObject):
 
         self.apply_edge()
 
-        # Windows 上 explorer 重启会让任务栏句柄失效，隔几秒复查一次
-        self._keep = QTimer(self)
-        self._keep.setInterval(4000)
-        self._keep.timeout.connect(self._keep_panel)
-        self._keep.start()
-        if not self._panel_ok:
+        # 麒麟上任务栏句柄偶尔会被重建（换主题、切用户），隔几秒复查一次。
+        # Windows 版没有任务栏后端，定时器根本不用起。
+        if self.panel is not None:
+            self._keep = QTimer(self)
+            self._keep.setInterval(4000)
+            self._keep.timeout.connect(self._keep_panel)
+            self._keep.start()
+        if self.panel is not None and not self._panel_ok:
             self.win.panel_status.setText("任务栏设置不可用：%s" % getattr(self, "_panel_err", ""))
         elif getattr(self, "_panel_err", ""):
             self.win.panel_status.setText(
@@ -226,18 +230,6 @@ class App(QObject):
         self.cfg["general"]["show_edge"] = "1" if on else "0"
         self.save_cfg()
         self.apply_edge()
-
-        # Windows 上 explorer 重启会让任务栏句柄失效，隔几秒复查一次。
-        # 定时器只建一次、复用同一个：每次都 new 一个会让老定时器无人回收，
-        # 反复点菜单就会攒出一堆同时跑的回调。
-        if getattr(self, "_keep", None) is None:
-            self._keep = QTimer(self)
-            self._keep.setInterval(4000)
-            self._keep.timeout.connect(self._keep_panel)
-        if on:
-            self._keep.start()
-        else:
-            self._keep.stop()
         if hasattr(self.win, "refresh"):
             self.win.refresh()
 
@@ -248,7 +240,10 @@ class App(QObject):
             return None
         g = self.cfg["general"]
         hks = HotkeySet(self)
-        hks.add("material", g.get("hotkey", "<Ctrl><Alt>G"))
+        # 材质快捷键只在麒麟上有意义（调任务栏透明度）；Windows 没有任务栏功能，
+        # 不留一个按了什么都不发生的热键。
+        if self.panel is not None:
+            hks.add("material", g.get("hotkey", "<Ctrl><Alt>G"))
 
         if self.flag("snip_hotkeys_on"):
             hks.add("snip", g.get("snip_hotkey", "F1"))
@@ -315,20 +310,8 @@ class App(QObject):
         return pretty_combo(self.cfg["general"].get("pin_hotkey", "F3"))
 
     def _cycle_material(self):
-        """Ctrl+Alt+G：麒麟循环切换四档材质；Windows 没有材质可调，改成开关自动隐藏。"""
-        if sysenv.IS_WINDOWS:
-            try:
-                on = not self.panel.get_autohide()
-                self.panel.set_taskbar_mode(
-                    self.panel.MODE_AUTOHIDE if on else self.panel.MODE_NORMAL)
-                self.save_cfg()
-                if self.tray:
-                    self.tray.showMessage(
-                        APP_NAME, "任务栏自动隐藏：%s" % ("开" if on else "关"),
-                        QSystemTrayIcon.Information, 1400)
-                self.win.refresh()
-            except Exception:
-                pass
+        """Ctrl+Alt+G：麒麟循环切换四档材质。Windows 上没有任务栏后端，直接不做。"""
+        if self.panel is None:
             return
 
         vals = [v for _, _, v in PRESETS]
@@ -766,6 +749,8 @@ class App(QObject):
         return sysenv.set_autostart(on, sysenv.startup_command(entry))
 
     def _keep_panel(self):
+        if self.panel is None:
+            return
         fn = getattr(self.panel, "keep_alive", None)
         if fn:
             try:

@@ -178,31 +178,6 @@ class PanelCore(object):
         # Linux 侧可以一路拖到全透（gsettings 支持 0），没有下限
         return 0.0
 
-    # -- 仅 Windows 有意义的形态接口 -----------------------------------------
-    # 麒麟的 gsettings 透明度本身就是"背景透、图标清晰"，不需要第二形态；
-    # 这里给出中性实现，保证 UI 无条件调用时不会 AttributeError。
-    MODE_FADE = "fade"
-    MODE_AUTOHIDE = "autohide"
-
-    def taskbar_mode(self):
-        return getattr(self, "MODE_FADE", "fade")
-
-    def supports_autohide(self):
-        return False
-
-    def get_autohide(self):
-        return False
-
-    def set_autohide(self, on):
-        return False
-
-    def set_taskbar_mode(self, mode):
-        self.cfg["general"]["taskbar_mode"] = mode
-        return mode
-
-    def running_taskbar_tools(self):
-        return []
-
     def get_alpha(self):
         raw = _unquote(_gget(SCHEMA_P, KEY_TRANS))
         try:
@@ -322,10 +297,15 @@ class PanelCore(object):
 
 
 def get_backend(cfg):
-    """按平台选任务栏后端：麒麟走 gsettings，Windows 只提供自动隐藏。"""
+    """按平台选任务栏后端：麒麟走 gsettings；Windows 返回 None（没有这个功能）。
+
+    Win11 的任务栏背景由 explorer 进程内的 XAML 绘制，和图标同一棵树，进程外改不动；
+    试过的方案全部无效（排查记录见 README「为什么 Windows 版没有任务栏透明」）。
+    1.0.2 起 Windows 版连页面一起删了，所以这里干脆不给后端对象，
+    界面层用 `panel is None` 判断，不需要再散落平台分支。
+    """
     if sysenv.IS_WINDOWS:
-        from panel_win import PanelWin
-        return PanelWin(cfg)
+        return None
     return PanelCore(cfg)
 
 

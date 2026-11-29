@@ -1,6 +1,7 @@
 # 桌面整理 · Desktop Organizer
 
-一个托盘小工具，干三件事：**一键把桌面文件收进抽屉**、**截屏加标注并贴到屏幕上**、**调任务栏外观**（麒麟：透明度与磨砂；Windows：自动隐藏）。
+一个托盘小工具，干两件事：**一键把桌面文件收进抽屉**、**截屏加标注并贴到屏幕上**；
+麒麟版另带一项：**调任务栏透明度与磨砂**（Windows 版没有这项，原因见下）。
 外带一个从屏幕右边缘滑出的抽屉，带模糊搜索（支持拼音首字母）和批量处理。
 
 一套代码，两个平台：**银河麒麟 V10（UKUI）** 与 **Windows 10/11**。
@@ -11,19 +12,19 @@
 
 ## 功能
 
-### 1. 任务栏外观
+### 1. 任务栏透明度与磨砂（仅麒麟）
 
-**麒麟**：滑块 0–100%，写 `gsettings`，**背景真透明、图标清晰**，改完立刻生效；
+滑块 0–100%，写 `gsettings`，**背景真透明、图标清晰**，改完立刻生效；
 「玻璃质感」开关会把磨砂（毛玻璃）常驻，并把透明度上限压到 92%，避免变成实心色块。
 
-**Windows**：只提供**系统原生的自动隐藏** —— 整条让给壁纸，鼠标碰到屏幕底边才滑出来，
-图标零损失、随时可关。
-
-> **为什么 Windows 版没有任务栏透明**
+> **Windows 版没有这一项，连页面都没有**
 >
-> Win11 的任务栏背景由 explorer 进程内的 XAML 视觉树绘制，和图标画在同一层里，
-> 外部程序改不动。下面每一条都在本机（Win11 10.0.26200 / 25H2）实测过，取样任务栏
-> 2560×60 物理像素，均亮度 / 标准差 / 图标对比度三指标都不动：
+> 左侧导航在 Windows 上是三项：文件整理 / 截图 / 设置。任务栏页整页不存在，
+> 不放滑块、不放档位、也不放自动隐藏开关——半截能用的开关比没有更误导。
+>
+> 为什么做不了：Win11 的任务栏背景由 explorer 进程内的 XAML 视觉树绘制，和图标画在
+> 同一层里，外部程序改不动。下面每一条都在本机（Win11 10.0.26200 / 25H2）实测过，
+> 取样任务栏 2560×60 物理像素，均亮度 / 标准差 / 图标对比度三指标都不动：
 >
 > | 尝试 | 结果 |
 > |---|---|
@@ -34,11 +35,12 @@
 > | 色键透明（`WS_EX_LAYERED` + `LWA_COLORKEY`） | 零变化，DComp 内容不走重定向表面 |
 > | 隐藏背景所在的子窗口 `DesktopWindowContentBridge` | 整条变纯色，**图标一起消失** |
 > | 整窗 alpha（`SetLayeredWindowAttributes`） | 能透，但图标文字等比变淡，55% 以下看不清 |
+> | 注入 DLL 改 XAML 元素画刷（Rust 与 C++/WinRT 两版） | 元素确实被改掉（日志可证），但露出的窗口底色是纯黑，仍透不到壁纸 |
 >
-> 唯一能做到「背景透、图标清晰」的路是往 explorer 注入 DLL、改 XAML 元素的画刷，
-> 第三方任务栏美化工具走的就是这条。1.0.1 也试过（零依赖 Rust DLL + XAML Diagnostics），
-> 在 25H2 上无法稳定复现；而且它需要无签名 DLL、会被杀软拦、卸载还得重启资源管理器。
-> **1.0.2 起这条功能线从 Windows 版整条移除**，只留自动隐藏。
+> 第三方任务栏美化工具走的就是最后这条注入路。1.0.1 试过（零依赖 Rust DLL +
+> XAML Diagnostics），1.0.2 又照 TranslucentTB 源码重写了一版 C++/WinRT，
+> 在 25H2 上都拿不到稳定的透明效果；而且它需要无签名 DLL、会被杀软拦、
+> 卸载还得重启资源管理器。**1.0.2 起这条功能线从 Windows 版整条移除。**
 >
 > 想要淡一点的观感，用系统自带的：设置 → 个性化 → 颜色 → 透明效果。
 
@@ -122,18 +124,18 @@
 
 | 能力 | 麒麟 V10 SP1（UKUI） | Windows 11（10.0.26200） |
 |---|---|---|
-| 任务栏外观 | `gsettings` 三键（0~100%），背景真透明图标清晰 | **只提供系统原生的自动隐藏**（`ABM_SETSTATE`，已实测）。任务栏透明在 Win11 上做不到，原因见上表 |
+| 任务栏外观 | `gsettings` 三键（0~100%），背景真透明图标清晰 | **不提供**，连页面都没有（Win11 的任务栏背景由 explorer 内的 XAML 绘制，进程外改不动，原因见上表） |
 | 桌面文件整理 | ✅ 已实测 | 逻辑平台无关，自检通过（未做真实整理） |
 | 抽屉 / 搜索 / 托盘 | ✅ 已实测 | 托盘可用性自检通过 |
 | 桌面图标（应用） | `.desktop` | `.lnk` / `.url`（图标读取已实测） |
 | 公共桌面快捷方式 | 不适用（只有一个桌面） | **默认纳入**；该目录只给删除权限，撤销时退回你的桌面 |
 | 系统图标（此电脑/回收站） | peony 三个 gsettings 键 | `HideDesktopIcons` 注册表（读取已实测） |
 | 开机自启 | `~/.config/autostart/*.desktop` | `HKCU\...\Run` 读写已实测 |
-| 截图与贴图 | ✅ 已实测（Qt 抓屏 + X11 热键） | 全局热键注册已实测（Ctrl+Alt+G） |
+| 截图与贴图 | ✅ 已实测（Qt 抓屏 + X11 热键） | 全局热键注册已实测（F1 / Shift+F1 / F3） |
 
 > **关于 Windows 版**：已在 Windows 11（内部版本 26200）+ Python 3.13 + PyQt 5.15.11
-> 上跑过 [`tools/selftest_win.py`](tools/selftest_win.py)，**12/12 项全部通过**：
-> 任务栏窗口、亚克力 API、注册表读写、托盘、`.lnk` 图标、热键注册都正常。
+> 上跑过 [`tools/selftest_win.py`](tools/selftest_win.py)，**10/10 项全部通过**：
+> 桌面目录、配置目录可写、注册表读写、任务栏窗口、托盘、`.lnk` 图标、热键注册都正常。
 > 换其它 Windows 版本后仍建议跑一次自检，把生成的 `selftest.txt` 贴到 issue 里。
 
 ## 快速开始
@@ -406,7 +408,7 @@ F1 / F3 是全局抓的，会盖住别的程序：**浏览器的 F1 是帮助、
 关掉之后：
 
 - 这几个键**完全不再抓取**（应用根本收不到它们，等于还给了系统）
-- 热键注册会重建一次，`Ctrl+Alt+G`（任务栏材质）不受影响
+- 热键注册会重建一次，麒麟上 `Ctrl+Alt+G`（任务栏材质）不受影响
 - 截图功能本身还在——托盘菜单和主窗口按钮照样能用
 - 设置页那行提示会变成「截图快捷键已关闭，F1 / F3 归还给其它程序」
 
@@ -435,8 +437,8 @@ zhengli snip            # 截图（主程序没在跑也能用）
 zhengli pin             # 贴图：没有贴图时贴剪贴板，有贴图时显示/隐藏切换
 zhengli snipkeys off    # 关掉截图快捷键，把 F1/F3 还给别的程序
 zhengli stat            # 两个模块的状态一起看
-zhengli panel 55        # 任务栏透明度 55%（仅麒麟；Windows 会提示不支持）
-zhengli glass on|off    # 玻璃质感开关
+zhengli panel 55        # 任务栏透明度 55%（仅麒麟；Windows 会明确提示没有这项）
+zhengli glass on|off    # 玻璃质感开关（仅麒麟）
 zhengli autostart on|off
 zhengli diagnose        # 环境诊断
 ```
@@ -445,29 +447,29 @@ Windows 把 `zhengli` 换成 `python app\cli.py`，例如 `python app\cli.py tid
 
 ## 实现说明：两个平台差在哪
 
-差异全部收在 `app/sysenv.py`、`app/panel_core.py`、`app/panel_win.py`、`app/launchers.py` 四个文件里，
-UI（`ui_main.py` / `ui_drawer.py`）完全平台无关。
+差异收在 `app/sysenv.py`、`app/panel_core.py`、`app/launchers.py` 里；任务栏那部分只有麒麟有后端，
+Windows 侧 `get_backend()` 直接返回 `None`，界面按"有没有后端"决定要不要生成那一页。
 
 | 关注点 | 麒麟 | Windows |
 |---|---|---|
 | 任务栏透明度 | `org.ukui.control-center.personalise:transparency`（0~1），写入实时生效 | **不提供**。Win11 的任务栏背景由 explorer 内的 XAML 绘制，进程外改不动；注入方案在 25H2 上不稳定，1.0.2 起整条移除（实测记录见上方表格） |
 | 磨砂强度 | `personalise:blurry` 有低/中/高三档 | 无对应概念，该行控件不显示 |
 | 玻璃质感开关 | `effect=true`、`enabled-global-blur=true`、`blurry` 三项每次重写 | 无对应概念，控件不显示 |
-| 任务栏形态 | 无（透明度本身就是"背景透"） | 自动隐藏 / 常驻两态：`SHAppBarMessage(ABM_SETSTATE)` 写回系统设置，重启后保留 |
+| 任务栏形态 | 无（透明度本身就是"背景透"） | 无（整块功能不存在） |
 | 启动应用 | `Gio.DesktopAppInfo`（处理 `%U`、`Terminal=true`） | `os.startfile` |
 | 取图标 | `.desktop` 的 `Icon` 字段（主题名或绝对路径） | `QFileIconProvider`（读 shell 图标） |
 | 隐藏判定 | 点开头 | 点开头 + `FILE_ATTRIBUTE_HIDDEN/SYSTEM` |
 | 全局快捷键 | X11 `XGrabKey` + `QSocketNotifier` | `RegisterHotKey` + `QAbstractNativeEventFilter` |
 
-**Windows 侧的设计取向**：既然透明做不稳，就不留"半截能用"的开关。
-界面只有自动隐藏一项，后端（`app/panel_win.py`）也只保留这一个能力，
-透明度相关的方法一律不实现——UI 层按平台分叉，Windows 根本不会去调它们。
-旧配置里遗留的 `taskbar_mode = inject` 会在启动时被迁移成 `normal`
+**Windows 侧的设计取向**：既然透明做不稳，就不留"半截能用"的东西。
+任务栏的相关代码整块删掉了——`app/panel_win.py` 已不存在，`get_backend()`
+在 Windows 上返回 `None`；界面按 `panel is None` 决定不生成任务栏页，
+导航也就只有三项。旧配置里遗留的 `taskbar_mode` 会在启动时被归一成 `normal`
 （`config.py` 的 `win_panel_v2` 标记，只做一次）。
 
-历史上试过的路都记在 `app/panel_win.py` 的模块注释里，包括为什么不能用：
-AccentPolicy 打不穿 XAML 层、`DWMWA_SYSTEMBACKDROP_TYPE` 无响应、
-整窗 alpha 会把图标一起弄淡。想再看细节的，git 历史里有完整的注入版实现。
+历史上试过的路都记在上面那张实测表里，也留在 git 历史中（Rust 注入版、
+C++/WinRT 注入版、整窗 alpha、色键、DWM 玻璃框都完整在案），
+想再试的人不必从零踩一遍。
 
 ## 验证情况
 
@@ -493,26 +495,23 @@ AccentPolicy 打不穿 XAML 层、`DWMWA_SYSTEMBACKDROP_TYPE` 无响应、
 | 键盘 | 方向键 1px、`Shift`+方向键 10px，选区与内部坐标同步 |
 | 输出 | `Enter` 或点末尾对号复制（尺寸与选区一致）、`Ctrl+S` 存盘、点「置顶」贴图、`ESC` 取消 |
 | 贴图 | 拖动/缩放（420×260 → 630×390）/透明度 0.6，关闭后从列表移除 |
-| 截图热键 | `F1` / `Shift+F1` / `F3` 与任务栏材质的 `Ctrl+Alt+G` 各自独立触发，互不串 |
-| 快捷键开关 | 关掉后只剩 `Ctrl+Alt+G` 被占用，按 F1 不再弹截图；再打开立刻恢复 |
+| 截图热键 | `F1` / `Shift+F1` / `F3` 与麒麟上的任务栏材质键 `Ctrl+Alt+G` 各自独立触发，互不串 |
+| 快捷键开关 | 关掉后只剩麒麟的任务栏材质键被占用，按 F1 不再弹截图；再打开立刻恢复 |
 | 固定尺寸 | `Shift+F1` 定 400×300，选区恒为 400×300，跟着鼠标定位 |
 | 贴图切换 | `F3` 无贴图时贴剪贴板；有贴图时隐藏 → 再按显示，如此循环；单张贴图 `ESC` 关闭 |
 | 折线 / 记号笔 | 折线 3 个折点正确落图；记号笔存成 `marker` 类型、半透明粗线 |
 | 撤销重做 | 画 2 笔 → undo 剩 1 → redo 回到 2，重做链在画新笔时清空 |
 
-**Windows 上已在 Windows 11（10.0.26200）实测**：自检 12/12 项通过，覆盖 Python/PyQt 版本、
+**Windows 上已在 Windows 11（10.0.26200）实测**：自检 10/10 项通过，覆盖 Python/PyQt 版本、
 桌面目录、配置目录可写、注册表读写、任务栏窗口、桌面文件盘点、`.lnk` 图标、系统托盘、
-全局热键（Ctrl+Alt+G）、系统图标开关读取。
+系统图标开关读取。
 未覆盖的真实操作：一键整理的真实搬运、批量删除进回收站、截图框选的实际交互（这些逻辑平台无关）。
-
-**自动隐藏实测**（1.0.2）：`zhengli autohide on` → `SHAppBarMessage(ABM_GETSTATE)` 读回
-`ABS_AUTOHIDE` 位为 1，任务栏整条让位给壁纸；`off` 读回 0、恢复常驻。
-两端都即时生效、可反复切换，重启后保留（写的是系统自己的任务栏设置）。
+界面另做过真机抓图核对（1.0.2）：Windows 左侧导航只有「文件整理 / 截图 / 设置」三项，
+设置页不再出现「透明度快捷键」与「恢复任务栏系统默认」。
 
 > **加固**（来自实际踩到的坑）：公共桌面默认不纳入整理；搬运"非用户桌面"的目录前
 > 先写一个临时文件探一次写权限，探不通就整批跳过并逐条提示；程序自己所在的目录永不搬
 > （从桌面跑源码时，项目文件夹就是它的家）；`~$xxx.docx` 这类 Office 锁文件不再被当普通文档归类。
-> 任务栏页的文案也按平台分开了——Windows 上不再显示 ukui-kwin 的排查指引。
 
 > **公共桌面**：图标终于收得进来了。以前「公共桌面默认不整理」是上一个版本
 > 为防事故做的保守选择（那个目录"删得掉、写不回"，一度让 20 个图标卡在抽屉里）。
@@ -525,10 +524,10 @@ AccentPolicy 打不穿 XAML 层、`DWMWA_SYSTEMBACKDROP_TYPE` 无响应、
 
 ## 已知限制
 
-1. **Windows 版没有任务栏透明**：Win11 的任务栏背景由 explorer 内部的 XAML 绘制，
-   外部程序改不动；唯一有效的注入方案在 25H2 上不能稳定复现，还要无签名 DLL、
-   会被杀软拦，1.0.2 起整条移除。Windows 侧只提供系统原生的自动隐藏；
-   想淡一点可以用系统的「设置 → 个性化 → 颜色 → 透明效果」。
+1. **Windows 版没有任务栏相关功能**（透明度、磨砂、自动隐藏都没有）：Win11 的任务栏背景
+   由 explorer 内部的 XAML 绘制，外部程序改不动；注入方案在 25H2 上不能稳定复现，
+   还要无签名 DLL、会被杀软拦，1.0.2 起整条移除。想淡一点可以用系统的
+   「设置 → 个性化 → 颜色 → 透明效果」，任务栏自动隐藏也在系统设置里。
 2. Windows 没有「磨砂强度」与「玻璃质感」这两项（那是麒麟 ukui 的设置），相关控件不显示。
 3. 文件分类靠扩展名，改了后缀会归错（文件夹按目录判断，快捷方式按类型判断，不受影响）。
 4. 「此电脑 / 回收站 / 主目录」不是文件，只能靠系统开关隐藏，无法真正归档。
@@ -537,8 +536,7 @@ AccentPolicy 打不穿 XAML 层、`DWMWA_SYSTEMBACKDROP_TYPE` 无响应、
 7. **截图只覆盖鼠标所在的那块屏幕**。多屏时不能跨屏拖一个选区——真要做需要多窗口联动，复杂度不值得。
 8. **桌面特效关闭时截出来可能是黑的**（拿不到桌面背景）。程序会提示，但不会替你打开特效。
 9. 截图复制到剪贴板依赖系统的剪贴板管理器（麒麟自带）。如果主程序退出后剪贴板内容消失，说明系统没有常驻管理器。
-10. **自动隐藏是系统设置**：程序只负责切换，退出时不会替你改回常驻——那本来就是你自己的一项系统设置。
-11. **公共桌面（`C://Users//Public//Desktop`）默认纳入整理**，但那个目录只给了删除权限、没给写入权限：
+10. **公共桌面（`C://Users//Public//Desktop`）默认纳入整理**，但那个目录只给了删除权限、没给写入权限：
     撤销时图标会放回你自己的桌面，而不是公共桌面（要真的写回公共桌面，需要管理员）。
     设置里关掉「整理公共桌面快捷方式」可以恢复"只整理自己的桌面"。
 
@@ -554,7 +552,7 @@ python -m unittest discover -s tests -v
 覆盖：分类规则与跳过规则（含 Office 锁文件）、搬运不覆盖重名、整理→撤销往返、预览与执行口径一致、
 只读目录跳过、日志裁剪、批量改名撤销、搜索排序。
 
-Windows 真机再补一次自检（会短暂贴一次任务栏并自动恢复）：
+Windows 真机再补一次自检（只读检查，不改你的任何系统设置）：
 
 ```bat
 python tools\selftest_win.py
@@ -592,7 +590,7 @@ no setup needed) from Releases, or run from source with Python 3.8+ and PyQt5
 (`pip install -r requirements.txt`). On Kylin: `bash install.sh`.
 
 Windows support was **verified on Windows 11 (build 26200)**: the self-test
-(`python tools/selftest_win.py`) passed 12/12 checks, including the taskbar window,
+(`python tools/selftest_win.py`) passed 10/10 checks, including the taskbar window,
 registry, tray, icons and hotkeys. Run it on other Windows builds too and share the
 generated `selftest.txt`. The UI is Chinese only.
 

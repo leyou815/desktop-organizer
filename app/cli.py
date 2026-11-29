@@ -11,9 +11,8 @@
   zhengli snip           截图（没在跑就单开一个截图器）
   zhengli pin            把剪贴板里的图钉到屏幕上（有贴图时在显示/隐藏间切换）
   zhengli snipkeys on|off 截图快捷键总开关（关掉后 F1/F3 归还给其它程序）
-  zhengli panel 55       任务栏透明度设为 55%
-  zhengli autohide on   任务栏自动隐藏（仅 Windows，图标零损失）
-  zhengli glass on|off   玻璃质感开关
+  zhengli panel 55       任务栏透明度设为 55%（仅麒麟）
+  zhengli glass on|off   玻璃质感开关（仅麒麟）
   zhengli diagnose       环境诊断
   zhengli autostart on|off
 """
@@ -155,8 +154,8 @@ def cmd_stat():
     data = org.summary()
     print("桌面：      %s" % org.desktop)
     print("归档位置：  %s" % org.root)
-    if sysenv.IS_WINDOWS:
-        print("任务栏：    %s\n" % ("自动隐藏" if pnl.get_autohide() else "常驻"))
+    if pnl is None:
+        pass        # Windows 版没有任务栏功能，不报这一行
     else:
         print("任务栏：    %d%%  ·  磨砂%s  ·  %s\n"
               % (int(pnl.get_alpha() * 100),
@@ -172,11 +171,10 @@ def cmd_stat():
 def cmd_panel(value):
     cfg, _, pnl = _ctx()
     if sysenv.IS_WINDOWS:
-        # Windows 版没有任务栏透明度（Win11 的任务栏背景由 explorer 内部绘制，
-        # 外部改不动，原因见 panel_win 模块注释）。给张菜单，别让人以为参数写错了。
-        print("Windows 版不提供任务栏透明度。可用的只有：\n"
-              "  zhengli autohide on   开启任务栏自动隐藏\n"
-              "  zhengli autohide off  恢复常驻")
+        # Windows 版整块任务栏功能已删（Win11 的任务栏背景由 explorer 内部绘制，
+        # 进程外改不动，排查记录见 README）。明说没有，别让人以为参数写错了。
+        print("Windows 版没有任务栏功能：任务栏外观由系统自己控制。\n"
+              "想淡一点：设置 → 个性化 → 颜色 → 透明效果。")
         return 2
     try:
         v = pnl.set_alpha(float(value) / 100.0)
@@ -191,25 +189,11 @@ def cmd_panel(value):
     return 0
 
 
-def cmd_autohide(value):
-    """切换任务栏形态。Windows 上这是唯一能做到"图标零损失"的办法。"""
-    cfg, _, pnl = _ctx()
-    if not pnl.supports_autohide():
-        print("当前平台没有这个选项（麒麟用 panel 命令直接调透明度）")
-        return 2
-    pnl.set_taskbar_mode(pnl.MODE_AUTOHIDE if value == "on"
-                         else getattr(pnl, "MODE_NORMAL", "normal"))
-    appcfg.save(cfg)
-    print("任务栏已设为自动隐藏（鼠标碰底边才出来）" if value == "on"
-          else "任务栏已恢复常驻")
-    return 0
-
-
 def cmd_glass(state):
     cfg, _, pnl = _ctx()
     on = state == "on"
     if sysenv.IS_WINDOWS:
-        print("Windows 版没有玻璃质感开关（任务栏外观由系统统一控制）")
+        print("Windows 版没有任务栏相关设置（任务栏外观由系统统一控制）")
         return 2
     pnl.set_glass(on)
     appcfg.save(cfg)
@@ -228,9 +212,10 @@ def cmd_diagnose():
     print("== 桌面整理 %s ==" % VERSION)
     print("桌面目录    %s" % org.desktop)
     print("归档目录    %s" % org.root)
-    print("-- 任务栏 --")
-    for k, v in pnl.info().items():
-        print("  %-8s %s" % (k, v))
+    if pnl is not None:
+        print("-- 任务栏 --")
+        for k, v in pnl.info().items():
+            print("  %-8s %s" % (k, v))
     print("-- 文件 --")
     print("  待整理   %d" % org.pending_count())
     print("  已归档   %d" % org.total())
@@ -275,8 +260,6 @@ def main(argv):
     sub.add_parser("diagnose", help="环境诊断")
     sp = sub.add_parser("panel", help="设置任务栏透明度（0-100）")
     sp.add_argument("value", type=float)
-    sp = sub.add_parser("autohide", help="任务栏自动隐藏 on/off（仅 Windows）")
-    sp.add_argument("state", choices=["on", "off"])
     sp = sub.add_parser("glass", help="玻璃质感 on/off")
     sp.add_argument("state", choices=["on", "off"])
     sp = sub.add_parser("autostart", help="开机自启 on/off")
@@ -308,8 +291,6 @@ def main(argv):
         return cmd_stat()
     if args.cmd == "panel":
         return cmd_panel(args.value)
-    if args.cmd == "autohide":
-        return cmd_autohide(args.state)
     if args.cmd == "glass":
         return cmd_glass(args.state)
     if args.cmd == "diagnose":

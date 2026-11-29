@@ -4,7 +4,7 @@
 桌面整理 —— Windows 自检工具
 
 开发机是麒麟，Windows 分支没法在本地实测。这个脚本用来在真机上逐项验证：
-任务栏窗口在不在、自动隐藏能不能开关、注册表读写通不通、托盘能不能起、图标能不能取。
+任务栏窗口在不在、注册表读写通不通、托盘能不能起、图标能不能取。
 
 用法（在仓库根目录）：
     python tools\\selftest_win.py
@@ -77,39 +77,14 @@ def t_registry():
 
 
 def t_taskbar():
-    import panel_win
-    hwnds = panel_win._taskbars()
-    return bool(hwnds), "找到 %d 个任务栏窗口" % len(hwnds)
-
-
-def t_api():
-    """任务栏形态只剩自动隐藏，靠 shell32 的 AppBar 消息，确认入口在。"""
+    """任务栏窗口在不在。只看窗口存在，不碰它的任何设置。"""
     import ctypes
-    shell32 = ctypes.windll.shell32
-    ok = bool(getattr(shell32, "SHAppBarMessage", None))
-    return ok, "SHAppBarMessage %s" % ("可用" if ok else "不可用")
-
-
-def t_autohide():
-    """真的开关一次自动隐藏，读回状态，最后恢复用户原来的选择。"""
-    import config
-    import panel_win
-    cfg = config.load()
-    panel = panel_win.PanelWin(cfg)
-    if not panel.supports_autohide():
-        return False, "找不到任务栏窗口"
-
-    was = panel.get_autohide()
-    panel.set_autohide(True)
-    time.sleep(0.3)
-    on = panel.get_autohide()
-    panel.set_autohide(False)
-    time.sleep(0.3)
-    off = panel.get_autohide()
-    panel.set_autohide(was)          # 恢复原样，别把用户的任务栏留在自动隐藏
-    ok = bool(on) and not off
-    return ok, "开=%s 关=%s（已恢复：%s）" % (
-        on, off, "自动隐藏" if was else "常驻")
+    user32 = ctypes.windll.user32
+    found = 0
+    for cls in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+        if user32.FindWindowW(cls, None):
+            found += 1
+    return bool(found), "找到 %d 个任务栏窗口" % found
 
 
 def t_desktop_inventory():
@@ -198,8 +173,6 @@ def main():
     check("配置目录可写", t_config)
     check("注册表读写", t_registry)
     check("任务栏窗口", t_taskbar)
-    check("AppBar 接口", t_api)
-    check("自动隐藏开关（会闪一下）", t_autohide)
     check("桌面文件盘点", t_desktop_inventory)
     check("快捷方式图标", t_icon)
     check("系统托盘", t_tray)

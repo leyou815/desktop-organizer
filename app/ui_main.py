@@ -3,9 +3,9 @@
 """
 桌面整理 —— 主窗口
 
-左边一条导航，四页：
-  任务栏  —— 麒麟：透明度滑块 + 材质预设 + 玻璃质感/磨砂强度 + 玻璃预览
-             Windows：只有系统原生的自动隐藏（任务栏透明在 Win11 上做不到）
+左边一条导航，麒麟四页、Windows 三页：
+  任务栏  —— 仅麒麟：透明度滑块 + 材质预设 + 玻璃质感/磨砂强度 + 玻璃预览
+             （Windows 版整页没有，Win11 的任务栏背景由 explorer 内部绘制，改不动）
   文件    —— 一键整理（核心按钮）、分类统计、撤销
   截图    —— 截屏、标注、贴图
   设置    —— 开机自启、启动进托盘、右侧入口条、自动整理、快捷键
@@ -287,7 +287,9 @@ class MainWindow(QWidget):
         rl.setSpacing(0)
         self.stack = QStackedWidget()
         self.stack.setStyleSheet("background:transparent;")
-        self.stack.addWidget(self._page_panel())
+        # 页顺序必须和左侧导航一一对应：Windows 没有任务栏页，索引整体前移
+        if not sysenv.IS_WINDOWS:
+            self.stack.addWidget(self._page_panel())
         self.stack.addWidget(self._page_files())
         self.stack.addWidget(self._page_snip())
         self.stack.addWidget(self._page_settings())
@@ -319,11 +321,12 @@ class MainWindow(QWidget):
         lay.addSpacing(14)
 
         self.nav = []
-        panel_tip = "任务栏自动隐藏" if sysenv.IS_WINDOWS else "透明度与磨砂"
-        for idx, (text, tip) in enumerate((("任务栏", panel_tip),
-                                           ("文件整理", "一键归类"),
-                                           ("截图", "截屏与贴图"),
-                                           ("设置", "启动与常驻"))):
+        # 导航项顺序 = stack 页顺序。Windows 没有任务栏页，第 0 项直接是「文件整理」。
+        items = [] if sysenv.IS_WINDOWS else [("任务栏", "透明度与磨砂")]
+        items += [("文件整理", "一键归类"),
+                  ("截图", "截屏与贴图"),
+                  ("设置", "启动与常驻")]
+        for idx, (text, tip) in enumerate(items):
             b = QPushButton(text)
             b.setCursor(Qt.PointingHandCursor)
             b.setCheckable(True)
@@ -384,72 +387,8 @@ class MainWindow(QWidget):
         for n, b in enumerate(self.nav):
             b.setChecked(n == i)
 
-    # -- 页 1：任务栏 -------------------------------------------------------
+    # -- 页 1：任务栏（仅麒麟）----------------------------------------------
     def _page_panel(self):
-        """任务栏页按平台分两套：两边能做的事差得太远，硬塞一套只会两头别扭。"""
-        if sysenv.IS_WINDOWS:
-            return self._page_panel_win()
-        return self._page_panel_kylin()
-
-    def _page_panel_win(self):
-        """Windows：只有系统原生的自动隐藏。
-
-        任务栏透明做不了（Windows 11 的任务栏背景由 explorer 内部绘制，
-        外部改不动，具体排查见 panel_win 模块注释），所以这一页不放滑块、
-        不放档位——只留一个真正有效、随时能关的开关。
-        """
-        pal = self.pal
-        page = QWidget()
-        page.setStyleSheet("background:transparent;")
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(12)
-
-        box = QVBoxLayout()
-        box.setSpacing(1)
-        t = QLabel("任务栏")
-        t.setFont(pal.font_ui(17, bold=True))
-        t.setStyleSheet("color:%s;" % pal.text.name())
-        sub = QLabel("Windows 版只提供系统原生的自动隐藏")
-        sub.setWordWrap(False)
-        sub.setFont(pal.font_mono(10))
-        sub.setStyleSheet("color:%s;" % pal.muted.name())
-        box.addWidget(t)
-        box.addWidget(sub)
-        lay.addLayout(box)
-
-        row = QWidget(page)
-        row.setStyleSheet("background:transparent;")
-        rl = QHBoxLayout(row)
-        rl.setContentsMargins(0, 6, 0, 0)
-        lt = QVBoxLayout()
-        lt.setSpacing(1)
-        a = QLabel("自动隐藏任务栏")
-        a.setStyleSheet("color:%s;font-size:13px;font-weight:600;" % pal.text.name())
-        b = QLabel("整条让给壁纸，鼠标碰到屏幕底边才滑出来；图标零损失，随时可关")
-        b.setWordWrap(True)
-        b.setStyleSheet("color:%s;font-size:10.5px;" % pal.muted.name())
-        lt.addWidget(a)
-        lt.addWidget(b)
-        rl.addLayout(lt, 1)
-        self.sw_autohide = Switch(pal)
-        self.sw_autohide.toggled.connect(self._on_autohide)
-        rl.addWidget(self.sw_autohide, 0, Qt.AlignTop)
-        lay.addWidget(row)
-
-        lay.addWidget(self._hint_card(
-            "Windows 11 的任务栏由资源管理器自己绘制，背景和图标在同一层里，"
-            "外部程序改不了它的透明度——试过的方案都会把图标一起弄糊。"
-            "所以这里只留系统自带、真正有效的一项。"
-            "想要淡一点的观感，可到「设置 → 个性化 → 颜色」打开「透明效果」。"))
-        lay.addStretch(1)
-
-        self.panel_status = QLabel("")
-        self.panel_status.setStyleSheet("color:%s;font-size:11px;" % pal.muted.name())
-        lay.addWidget(self.panel_status)
-        return page
-
-    def _page_panel_kylin(self):
         """麒麟：透明度滑块 + 材质预设 + 玻璃质感 + 磨砂强度。
 
         任务栏背景 alpha 的唯一来源是 org.ukui.control-center.personalise:transparency，
@@ -865,37 +804,42 @@ class MainWindow(QWidget):
             self.sw_public.toggled.connect(self._on_public_desktop)
 
         lay.addSpacing(6)
-        hint = QFrame()
-        hint.setStyleSheet("QFrame{background:%s;border:1px solid %s;border-radius:9px;}"
-                           % (pal.card_hi.name(), pal.line.name()))
-        hl = QHBoxLayout(hint)
-        hl.setContentsMargins(12, 10, 12, 10)
-        left = QVBoxLayout()
-        left.setSpacing(1)
-        a = QLabel("透明度快捷键")
-        a.setStyleSheet("color:%s;font-size:12px;font-weight:600;border:none;"
-                        % pal.text.name())
-        self.hotkey_lb = QLabel("")
-        self.hotkey_lb.setStyleSheet("color:%s;font-size:10.5px;border:none;"
-                                     % pal.muted.name())
-        left.addWidget(a)
-        left.addWidget(self.hotkey_lb)
-        hl.addLayout(left, 1)
-        lay.addWidget(hint)
+        # 任务栏整套只存在于麒麟版：Windows 上这行快捷键说明和「恢复默认」按钮
+        # 都没有对应功能，不能留成按了不响的摆设。
+        self.hotkey_lb = None
+        if not sysenv.IS_WINDOWS:
+            hint = QFrame()
+            hint.setStyleSheet("QFrame{background:%s;border:1px solid %s;border-radius:9px;}"
+                               % (pal.card_hi.name(), pal.line.name()))
+            hl = QHBoxLayout(hint)
+            hl.setContentsMargins(12, 10, 12, 10)
+            left = QVBoxLayout()
+            left.setSpacing(1)
+            a = QLabel("透明度快捷键")
+            a.setStyleSheet("color:%s;font-size:12px;font-weight:600;border:none;"
+                            % pal.text.name())
+            self.hotkey_lb = QLabel("")
+            self.hotkey_lb.setStyleSheet("color:%s;font-size:10.5px;border:none;"
+                                         % pal.muted.name())
+            left.addWidget(a)
+            left.addWidget(self.hotkey_lb)
+            hl.addLayout(left, 1)
+            lay.addWidget(hint)
 
         lay.addStretch(1)
 
         foot = QHBoxLayout()
-        b = QPushButton("恢复任务栏系统默认")
-        b.setCursor(Qt.PointingHandCursor)
-        b.setFixedHeight(30)
-        b.setStyleSheet(
-            "QPushButton{border:1px solid %s;border-radius:8px;background:transparent;"
-            "color:%s;font-size:11.5px;padding:0 14px;}"
-            "QPushButton:hover{background:%s;}"
-            % (pal.line.name(), pal.muted.name(), pal.card_hi.name()))
-        b.clicked.connect(self._restore_panel)
-        foot.addWidget(b)
+        if not sysenv.IS_WINDOWS:
+            b = QPushButton("恢复任务栏系统默认")
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFixedHeight(30)
+            b.setStyleSheet(
+                "QPushButton{border:1px solid %s;border-radius:8px;background:transparent;"
+                "color:%s;font-size:11.5px;padding:0 14px;}"
+                "QPushButton:hover{background:%s;}"
+                % (pal.line.name(), pal.muted.name(), pal.card_hi.name()))
+            b.clicked.connect(self._restore_panel)
+            foot.addWidget(b)
         foot.addStretch(1)
         self.ver_lb = QLabel("")
         self.ver_lb.setStyleSheet("color:%s;font-size:10px;" % pal.muted.name())
@@ -972,9 +916,8 @@ class MainWindow(QWidget):
 
     # -- 数据刷新 -----------------------------------------------------------
     def _refresh_panel_ui(self):
-        """任务栏页的状态回填。两平台控件完全不同，各回填各的。"""
+        """任务栏页的状态回填。Windows 版根本没有这一页，直接跳过。"""
         if sysenv.IS_WINDOWS:
-            self._apply_mode_ui()
             return
         lo = int(round(self.app.panel.min_alpha() * 100))
         hi = int(round(self.app.panel.max_alpha() * 100))
@@ -988,7 +931,6 @@ class MainWindow(QWidget):
         self._sync_panel(alpha)
 
         self.sw_glass.set_silent(self.app.panel.glass_on())
-        self._apply_mode_ui()
         lv = self.app.panel.blur_level()
         for k, b in self.blur_btns.items():
             b.setChecked(k == lv)
@@ -1044,9 +986,8 @@ class MainWindow(QWidget):
         except Exception:
             self.sw_virtual.set_silent(False)
 
-        self.hotkey_lb.setText(
-            "%s  ·  %s" % (self.app.hotkey_pretty(),
-                           "开关任务栏自动隐藏" if sysenv.IS_WINDOWS else "循环切换四档材质"))
+        if self.hotkey_lb is not None:
+            self.hotkey_lb.setText("%s  ·  循环切换四档材质" % self.app.hotkey_pretty())
         self.ver_lb.setText("v%s · %s" % (VERSION, os.path.basename(self.app.org.root)))
         self.rail_tip.setText("归档位置\n%s" % self.app.org.root.replace(
             os.path.expanduser("~"), "~"))
@@ -1138,35 +1079,6 @@ class MainWindow(QWidget):
         self._sync_panel(val)
         self._commit_alpha()
 
-    def _on_autohide(self, on):
-        """自动隐藏是 Windows 版唯一能碰的任务栏外观，开关都即时生效。"""
-        panel = self.app.panel
-        try:
-            panel.set_taskbar_mode(
-                panel.MODE_AUTOHIDE if on else getattr(panel, "MODE_NORMAL", "normal"))
-            self.app.save_cfg()
-            self._apply_mode_ui()
-            self.panel_status.setText(
-                "任务栏已设为自动隐藏：鼠标碰到屏幕底边才会滑出来" if on
-                else "任务栏已恢复常驻")
-        except Exception as e:
-            self._apply_mode_ui()      # 以真实状态回同步，别让开关停在错的位置
-            self.panel_status.setText("设置失败：%s" % e)
-
-    def _apply_mode_ui(self):
-        """按后端真实状态回填界面，不信界面自己的记忆。
-
-        麒麟页没有需要互斥的形态（滑块就是全部），所以只在 Windows 上做事。
-        """
-        if not sysenv.IS_WINDOWS:
-            return
-        try:
-            auto = bool(self.app.panel.get_autohide())
-        except Exception:
-            auto = False
-        if hasattr(self, "sw_autohide"):
-            self.sw_autohide.set_silent(auto)
-
     def _on_glass(self, on):
         self.app.panel.set_glass(on)
         try:
@@ -1212,7 +1124,10 @@ class MainWindow(QWidget):
         ok = launchers.set_virtual_hidden(on)
         if not ok:
             self.sw_virtual.set_silent(not on)
-            self.panel_status.setText("需要在正常桌面会话中才能修改（dconf 写入失败）")
+            # 提示走左下角小字：任务栏页在 Windows 上已经没有了，不能再用它的状态栏
+            self.status_hint("改不动桌面图标开关：%s" % (
+                "需要在正常桌面会话中执行（注册表写入被拒绝）" if sysenv.IS_WINDOWS
+                else "需要在正常桌面会话中执行（dconf 写入失败）"))
             return
         self.app.drawer.refresh()
 
