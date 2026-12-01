@@ -13,6 +13,7 @@
 """
 
 import os
+import sys
 
 import sysenv
 
@@ -113,6 +114,42 @@ def rel_target(cat, sub=""):
 # --------------------------------------------------------------------------- #
 # 文件判定
 # --------------------------------------------------------------------------- #
+def _program_roots():
+    """可能装着「正在运行的这份程序」的目录。
+
+    出现的背景（2026-12-01 查到的）：把程序自己的源码目录放在桌面，
+    自动整理会把它当普通文件夹往抽屉里搬。目录里的 python 进程、日志、
+    编译产物是打开的，同卷改名失败，于是 1.2 秒重试一次、每次都多一份
+    98MB 的副本，一分钟能刷出两百多份。
+    """
+    roots = []
+    here = os.path.dirname(os.path.abspath(__file__))      # …/app
+    roots.append(os.path.dirname(here))                    # 仓库根 / 安装根
+    packed = getattr(sys, "_MEIPASS", "")                  # PyInstaller 解包目录
+    if packed:
+        roots.append(os.path.abspath(packed))
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        roots.append(os.path.join(local, "DesktopOrganizer"))
+    return roots
+
+
+def _holds_program(path):
+    """path 是不是「程序自己所在的目录」或它的上级。"""
+    def norm(p):
+        try:
+            return os.path.normcase(os.path.realpath(p))
+        except OSError:
+            return os.path.normcase(os.path.abspath(p))
+
+    p = norm(path)
+    for root in _program_roots():
+        r = norm(root)
+        if p == r or r.startswith(p + os.sep):
+            return True
+    return False
+
+
 def should_skip(path):
     """返回 (是否跳过, 原因)。"""
     name = os.path.basename(path)
@@ -125,6 +162,10 @@ def should_skip(path):
     if sysenv.is_hidden(path):
         # Windows 上隐藏/系统属性的文件（desktop.ini 等）同样不动
         return True, "隐藏或系统文件"
+    if _holds_program(path):
+        # 程序自己就住在这个目录里（或它上级）：搬走 = 把自己连同正在写的文件
+        # 一起搬走，改名必然失败，然后就是"复制一份又删不掉源"的无限重试。
+        return True, "程序自身目录（整理它等于把运行中的程序一起搬走）"
     if sysenv.is_shelf_entry(path):
         # 桌面上的「桌面抽屉」入口是真文件夹（为了能套图标），里面每个分类
         # 都是连到抽屉的联接。它不能被当普通文件夹搬走，否则一搬就散了。

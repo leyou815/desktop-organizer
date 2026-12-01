@@ -170,6 +170,44 @@ class MoveTest(Base):
 # --------------------------------------------------------------------------- #
 # 桌面入口：能被第三方「打开/上传」对话框看到，整理时绝不能被搬走
 # --------------------------------------------------------------------------- #
+class DuplicateBombTest(Base):
+    """2026-12-01：桌面出现 200 多个同名目录的回归点。
+
+    成因是"把文件夹搬进它自己所在的目录"——每轮改名成「(2)」「(3)」，
+    自动整理不停重试就无限增殖。这里钉住三条防线。
+    """
+
+    def test_move_into_same_dir_is_refused(self):
+        d = os.path.join(self.desk, "x.0")
+        os.makedirs(d)
+        with self.assertRaises(OSError):
+            organizer.move_into(d, os.path.join(self.desk, "x.0"))
+        self.assertTrue(os.path.isdir(d))       # 原目录一个字节都不能少
+
+    def test_apply_never_touches_drawer_internally(self):
+        """抽屉内部的东西不该被「再整理一次」，否则就是原地改名增殖。"""
+        self.org.ensure_dirs()
+        cat = rules.category_dir(self.org.root, rules.FOLDER, "")
+        inner = os.path.join(cat, "已经在抽屉里")
+        os.makedirs(inner)
+        moved = self.org.apply()
+        self.assertEqual(moved, [])
+        self.assertEqual(os.listdir(cat), ["已经在抽屉里"])
+
+    def test_unique_path_keeps_dir_name_whole(self):
+        """目录名不能被 splitext 拆成「名字 (2).0」。"""
+        d = os.path.join(self.desk, "项目 v1.0")
+        os.makedirs(d)
+        got = organizer.unique_path(d, is_dir=True)
+        self.assertEqual(os.path.basename(got), "项目 v1.0 (2)")
+
+    def test_program_root_is_never_moved(self):
+        """程序自己所在的目录（这里是仓库根）永远跳 过。"""
+        skip, why = rules.should_skip(ROOT)
+        self.assertTrue(skip)
+        self.assertIn("程序", why)
+
+
 class ShelfEntryTest(Base):
     def setUp(self):
         super(ShelfEntryTest, self).setUp()

@@ -45,6 +45,10 @@ def pretty_combo(text):
 
 
 class App(QObject):
+    # 自动整理连续"没搬动"最多重试几次。超过就停手并提示，避免像 2026-12-01
+    # 那次一样，因为某个目录一直被占用而无限重试、每分钟产出一堆副本。
+    AUTO_RETRY_MAX = 20
+
     def __init__(self, argv):
         super(App, self).__init__()
         self.cfg = appcfg.load()
@@ -564,6 +568,9 @@ class App(QObject):
 
     def _on_fs(self, _path):
         if self.flag("auto_tidy"):
+            # 桌面真的变了：重试计数归零，重新给一轮机会（可能是刚才那个
+            # 被占用的文件刚好关掉了）
+            self._auto_retry = 0
             self._debounce.start()
         # 固定两个定时器反复 start()：原来每次变动都排一个 singleShot，
         # 浏览器/下载工具一次写几百个文件就会堆出几百个待执行回调。
@@ -603,20 +610,39 @@ class App(QObject):
     def _auto_tidy(self):
         if not self.flag("auto_tidy"):
             return
+        self._auto_retry = getattr(self, "_auto_retry", 0)
         moved = self.tidy(notify=False)
         if moved and self.drawer.is_open:
             self.drawer.refresh()
         # 关键修复：tidy 可能"什么都没搬"——最常见是刚放下的文件还在 min_age
         # 保护期内（默认 3 秒），而防抖定时器只有 1.5 秒。scan_pending() 会把
         # 保护期内的文件直接过滤掉，所以 pending_count() 也是 0，不能用它判断
-        # 要不要重试。改为：只要这轮没搬动，就无条件安排一次延迟重试（1.2 秒
-        # 后，够穿过 3 秒保护期）；下一轮真搬完了就不再安排，自然收敛。
-        if not moved:
-            if getattr(self, "_retry_timer", None) is None:
-                self._retry_timer = QTimer(self)
-                self._retry_timer.setSingleShot(True)
-                self._retry_timer.timeout.connect(self._auto_tidy)
-            self._retry_timer.start(1200)
+        # 要不要重试。改为：只要这轮没搬动，就安排一次延迟重试（1.2 秒后，
+        # 够穿过 3 秒保护期）；下一轮真搬完了就不再安排，自然收敛。
+        #
+        # 但"没搬动"也可能永远搬不动——比如某目录正被别的进程占用，改名一直
+        # 失败。无条件重试会变成死循环：2026-12-01 实测一分钟刷出 200 多个
+        # 98MB 副本（当时 shutil.move 会退化成"复制+删源"）。所以这里加重试
+        # 上限：超过 AUTO_RETRY_MAX 就停手，把原因告诉用户，等下一次真实变动
+        # 再重新开始。
+        if moved:
+            self._auto_retry = 0
+            return
+        if self._auto_retry >= self.AUTO_RETRY_MAX:
+            self._auto_retry = 0
+            errs = getattr(self.org, "last_errors", None) or []
+            tip = errs[0][1] if errs and len(errs[0]) > 1 else "有文件被占用或不可写"
+            self._toast("自动整理连试 %d 次没搬动，已暂停本轮：%s"
+                        % (self.AUTO_RETRY_MAX, tip))
+            return
+        self._auto_retry += 1
+        if getattr(self, "_retry_timer", None) is None:
+            self._retry_timer = QTimer(self)
+            self._retry_timer.setSingleShot(True)
+            self._retry_timer.timeout.connect(self._auto_tidy)
+        # 越试越慢：前 5 次 1.2 秒，之后每次多等 1.2 秒，最多 6 秒
+        delay = 1200 * min(5, 1 + self._auto_retry // 5)
+        self._retry_timer.start(delay)
 
     # ---------------------------------------------------------------- 整理
     def tidy(self, notify=False, open_drawer=False):

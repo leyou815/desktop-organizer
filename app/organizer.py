@@ -6,6 +6,7 @@
 所有动作都是「移动」，从不删除。每次移动都写进日志，支持按批次撤销。
 """
 
+import errno
 import json
 import os
 import shutil
@@ -49,15 +50,22 @@ def desktop_dir():
     return sysenv.desktop_dir()
 
 
-def unique_path(dst):
+def unique_path(dst, is_dir=False):
     """目标重名时生成「名字 (2).ext」，绝不覆盖。
+
+    目录不能按扩展名拆：`desktop-organizer-v1.0` 会被 splitext 拆成
+    `desktop-organizer-v1` + `.0`，于是重名副本全叫「(2).0」「(3).0」，
+    看着像坏了。目录名整段保留，后缀补在最后。
 
     注意：这个函数只负责"算出名字"，它返回的路径随时可能被别人抢走。
     真正要落地请用 move_into()——那里是原子占位，不存在 TOCTOU 窗口。
     """
     if not os.path.exists(atomicio.win_long(dst)):
         return dst
-    base, ext = os.path.splitext(dst)
+    if is_dir:
+        base, ext = dst, ""
+    else:
+        base, ext = os.path.splitext(dst)
     i = 2
     while True:
         cand = "%s (%d)%s" % (base, i, ext)
@@ -84,7 +92,7 @@ def reserve_path(dst, is_dir=False):
                 os.close(fd)
             return cand
         except FileExistsError:
-            cand = unique_path(cand)      # 被抢了就换名字再抢一次
+            cand = unique_path(cand, is_dir=is_dir)   # 被抢了就换名字再抢一次
     raise OSError("找不到可用的目标名字：%s" % dst)
 
 
@@ -96,6 +104,12 @@ def move_into(src, dst):
     返回真正落地的路径，异常向上抛由调用方汇总。
     """
     is_dir = os.path.isdir(src)
+    # 目录的目标就是它自己所在的目录 = 原地打转：搬过去只会换个名字待在同一层
+    # （"X.0" → "X (2).0" → "X (3).0" …），自动整理重试时会无限增殖。
+    # 文件不拦：批量改名就是在同一层里换名字，那是正当操作。
+    if is_dir and os.path.normcase(os.path.abspath(os.path.dirname(dst))) == \
+            os.path.normcase(os.path.abspath(os.path.dirname(src))):
+        raise OSError("目标目录与源目录相同，不搬")
     cand = reserve_path(dst, is_dir=is_dir)
     # 实际文件操作统一走长路径形态，>260 的归档路径才不会在 Windows 上直接失败
     long_src = atomicio.win_long(src)
@@ -103,7 +117,23 @@ def move_into(src, dst):
     try:
         if is_dir:
             os.rmdir(long_cand)                  # 目录没法"占位后覆盖"，先让位再搬
-            shutil.move(long_src, long_cand)
+            try:
+                os.rename(long_src, long_cand)   # 同卷改名 = 原子操作，瞬间完成
+            except OSError as e:
+                # 绝不能退回 shutil.move：它遇到改名失败会"复制一份再删源"，
+                # 而源目录里正被占用的文件删不掉，结果是抽屉里多一整份副本、
+                # 桌面上的原目录还在——自动整理的重试会把这个组合无限放大
+                # （2026-12-01 实测一分钟刷出两百多份）。跨卷才允许复制，
+                # 且复制后删不掉源就把副本撤掉，宁可不搬，也不留两份。
+                if e.errno != errno.EXDEV:
+                    raise OSError(
+                        "目录正被占用，无法搬动（%s）" % (e.strerror or e)) from e
+                shutil.copytree(long_src, long_cand)
+                try:
+                    shutil.rmtree(long_src)
+                except OSError:
+                    shutil.rmtree(long_cand, ignore_errors=True)
+                    raise OSError("源目录删不掉（有文件被占用），已撤回副本")
         else:
             try:
                 os.replace(long_src, long_cand)  # 同卷：原子覆盖自己占的空文件
@@ -235,7 +265,15 @@ class Organizer(object):
 
         for src, cat, sub in moves:
             target_dir = rules.category_dir(self.root, cat, sub)
-            dst = unique_path(os.path.join(target_dir, os.path.basename(src)))
+            # 已经在目标分类里了（源目录 == 目标目录）：不做任何事。
+            # 以前会"搬进自己所在的目录"，靠改名变成「(2)」「(3)」，
+            # 自动整理每重试一次就多一个，一分钟能刷出两百多个同名目录。
+            if os.path.isdir(src) and \
+                    os.path.normcase(os.path.abspath(target_dir)) == \
+                    os.path.normcase(os.path.abspath(os.path.dirname(src))):
+                continue
+            dst = unique_path(os.path.join(target_dir, os.path.basename(src)),
+                              is_dir=os.path.isdir(src))
             if dry_run:
                 done.append((src, dst))
                 continue
