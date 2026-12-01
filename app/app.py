@@ -108,6 +108,10 @@ class App(QObject):
     def start(self, show_window=None):
         if show_window is None:
             show_window = not self.flag("tray_start")
+        try:
+            self.sync_shelf_link()
+        except Exception:
+            pass            # 入口建不出来也不该拦住启动
         if show_window:
             self.show_window()
         QTimer.singleShot(300, self._refresh_all)
@@ -579,7 +583,11 @@ class App(QObject):
             self._win_timer.start()
 
     def _refresh_window_safe(self):
-        if self.win.isVisible() and not self.win.slider.isSliderDown():
+        # 麒麟的透明度滑块正在拖的时候不刷界面：refresh() 会按配置把滑块
+        # 位置回填，手指还没松就被拽回去。Windows 版根本没有这一页，
+        # slider 不存在——这里以前直接 self.win.slider，桌面一变就抛异常。
+        slider = getattr(self.win, "slider", None)
+        if self.win.isVisible() and (slider is None or not slider.isSliderDown()):
             self.win.refresh()
 
     def _on_restored(self, ok, msg):
@@ -699,6 +707,37 @@ class App(QObject):
         from PyQt5.QtCore import QUrl
         self.org.ensure_dirs()
         QDesktopServices.openUrl(QUrl.fromLocalFile(self.org.root))
+
+    # ------------------------------------------------------------ 桌面入口
+    def shelf_link_path(self):
+        return sysenv.shelf_link_path(self.org.desktop)
+
+    def shelf_link_state(self):
+        return sysenv.shelf_link_state(self.org.desktop, self.org.root)
+
+    def sync_shelf_link(self, notify=False):
+        """按配置让桌面上的「桌面抽屉」入口与开关一致，返回 (成功, 说明)。
+
+        每次启动都要跑一遍：抽屉可能被换成新路径、联接可能被系统清理掉、
+        用户也可能手动删了图标。开着开关却看不到图标，比多一个图标更难解释。
+        """
+        on = self.flag("shelf_link")
+        link = self.shelf_link_path()
+        if not on:
+            return sysenv.remove_dir_link(link)     # 关掉开关图标才会消失
+        self.org.ensure_dirs()
+        state = self.shelf_link_state()
+        if state == "foreign":
+            ok, msg = False, "桌面已有同名文件夹「%s」，没有动它" % sysenv.SHELF_LINK_NAME
+        else:
+            if state == "broken":
+                # 联接还在但目标没了：先摘掉旧链接点，再重建
+                sysenv.remove_dir_link(link)
+            ok, msg = sysenv.make_dir_link(link, self.org.root)
+        if notify:
+            self._toast("桌面入口已就绪：%s" % msg if ok
+                        else "桌面入口没建成：%s" % msg)
+        return ok, msg
 
     # ---------------------------------------------------------------- 抽屉
     def _place_trigger(self):

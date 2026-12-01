@@ -168,6 +168,61 @@ class MoveTest(Base):
 
 
 # --------------------------------------------------------------------------- #
+# 桌面入口联接：能被第三方「打开/上传」对话框看到，但整理时绝不能被搬走
+# --------------------------------------------------------------------------- #
+class ShelfLinkTest(Base):
+    def test_link_visible_but_never_moved(self):
+        """整理一轮后入口还在桌面，抽屉内容原样不动。"""
+        self.org.ensure_dirs()
+        link = sysenv.shelf_link_path(self.desk)
+        ok, msg = sysenv.make_dir_link(link, self.org.root)
+        self.assertTrue(ok, msg)
+        try:
+            self.assertEqual(sysenv.shelf_link_state(self.desk, self.org.root), "ok")
+            # 从入口里能看到抽屉的分类目录（等于对话框里也能看见）
+            self.assertTrue(os.path.isdir(os.path.join(link, rules.DOC)))
+            self.assertTrue(rules.should_skip(link)[0])
+
+            self.touch("报告.docx")
+            moved = self.org.apply()
+            self.assertEqual(len(moved), 1)                      # 只搬走那个 docx
+            self.assertTrue(os.path.isdir(link))                 # 入口没被搬走
+            self.assertEqual(os.listdir(self.desk).count(sysenv.SHELF_LINK_NAME), 1)
+            self.assertTrue(os.path.isfile(
+                os.path.join(self.org.root, "文档", "Word", "报告.docx")))
+        finally:
+            sysenv.remove_dir_link(link)
+
+    def test_removing_link_keeps_target_intact(self):
+        """摘链接点不能删内容——这条要是错了就是数据丢失。"""
+        self.org.ensure_dirs()
+        self.touch("报告.docx")
+        self.org.apply()
+        keep = os.path.join(self.org.root, "文档", "Word", "报告.docx")
+        self.assertTrue(os.path.isfile(keep))
+
+        link = sysenv.shelf_link_path(self.desk)
+        self.assertTrue(sysenv.make_dir_link(link, self.org.root)[0])
+        ok, msg = sysenv.remove_dir_link(link)
+        self.assertTrue(ok, msg)
+        self.assertFalse(os.path.lexists(link))
+        self.assertTrue(os.path.isfile(keep), "摘链接点把内容删了")
+
+    def test_foreign_folder_is_never_touched(self):
+        """桌面上本来就有个真「桌面抽屉」文件夹时，只能报错，不能删它。"""
+        real = os.path.join(self.desk, sysenv.SHELF_LINK_NAME)
+        os.makedirs(real)
+        open(os.path.join(real, "我的东西.txt"), "w").close()
+
+        self.assertEqual(sysenv.shelf_link_state(self.desk, self.org.root), "foreign")
+        ok, _ = sysenv.make_dir_link(real, self.org.root)
+        self.assertFalse(ok)
+        ok, _ = sysenv.remove_dir_link(real)
+        self.assertFalse(ok)
+        self.assertTrue(os.path.isfile(os.path.join(real, "我的东西.txt")))
+
+
+# --------------------------------------------------------------------------- #
 # 公共桌面：搬得出来、写不回去 → 撤销退回用户自己的桌面
 # --------------------------------------------------------------------------- #
 class UnwritableRootTest(Base):

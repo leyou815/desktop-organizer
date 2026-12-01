@@ -34,6 +34,11 @@ CLSID_USER = "{59031A47-3F72-44A7-89C5-5595FE6B30EE}"
 
 FILE_ATTRIBUTE_HIDDEN = 0x2
 FILE_ATTRIBUTE_SYSTEM = 0x4
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+# 桌面上的「抽屉入口」名字。和归档目录同名，用户一眼能对上，
+# 但它是个目录联接（junction），不是把抽屉整个搬到桌面。
+SHELF_LINK_NAME = "桌面抽屉"
 
 
 # --------------------------------------------------------------------------- #
@@ -215,6 +220,120 @@ def set_hidden(path, hidden=True):
         return bool(ctypes.windll.kernel32.SetFileAttributesW(str(path), new))
     except Exception:
         return False
+
+
+# --------------------------------------------------------------------------- #
+# 桌面入口（目录联接 / 符号链接）
+# --------------------------------------------------------------------------- #
+# 归档目录是隐藏的（点开头 + 隐藏属性），第三方程序的「打开 / 上传」对话框
+# 只列桌面路径下真实存在的条目，所以那里永远是空的。解决办法是在桌面放一个
+# **目录联接**指向归档目录：
+#   - 快捷方式（.lnk）不行——那类对话框只把它当文件，双击才用默认程序打开；
+#   - junction 在文件系统层等于目录本身，任何程序都当普通文件夹浏览；
+#   - junction 不需要管理员权限（符号链接要开发者模式或提权）。
+# 代价是桌面多一个图标，其余不变；抽屉本身照旧隐藏。
+
+def is_reparse_point(path):
+    """是不是 Windows 重解析点（junction / symlink / 云盘占位文件）。
+
+    os.path.islink() 对 junction 一律返回 False，只能看属性位。
+    """
+    if not IS_WINDOWS:
+        return False
+    try:
+        import ctypes
+        attrs = ctypes.windll.kernel32.GetFileAttributesW(str(path))
+        if attrs == -1:
+            return False
+        return bool(attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+    except Exception:
+        return False
+
+
+def is_link_dir(path):
+    """目录形式的链接：符号链接，或 Windows 目录联接。"""
+    try:
+        if not os.path.isdir(path):
+            return False
+    except OSError:
+        return False
+    return os.path.islink(path) or is_reparse_point(path)
+
+
+def _link_target_ok(link, target):
+    """已有条目是不是就指向 target（junction 也能解出真实路径）。"""
+    try:
+        return os.path.normcase(os.path.realpath(str(link))) == \
+            os.path.normcase(os.path.realpath(str(target)))
+    except OSError:
+        return False
+
+
+def make_dir_link(link, target):
+    """在 link 位置建一个指向 target 的目录联接，返回 (成功, 说明)。"""
+    # mklink 会把参数里以 / 开头的部分当开关（"无效开关 - xxx"），
+    # 所以先把路径规整成纯反斜杠的绝对路径，别让用户环境里的正斜杠漏进来
+    link, target = os.path.abspath(str(link)), os.path.abspath(str(target))
+    if not os.path.isdir(target):
+        return False, "目标目录不存在：%s" % target
+    if os.path.lexists(link):
+        if is_link_dir(link) and _link_target_ok(link, target):
+            return True, "已存在"
+        # 同名但不是我们要的联接：绝不覆盖，报错让人自己处理
+        return False, "同名条目已存在，不是本程序的联接：%s" % link
+    try:
+        parent = os.path.dirname(link)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        if IS_WINDOWS:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            r = subprocess.run(["cmd", "/c", "mklink", "/J", link, target],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               creationflags=flags)
+            if r.returncode == 0 and is_reparse_point(link):
+                return True, "已创建"
+            out = (r.stdout or b"").decode("mbcs", "replace").strip()
+            return False, "建联接失败：%s" % (out or "退出码 %d" % r.returncode)
+        os.symlink(target, link, target_is_directory=True)
+        return True, "已创建"
+    except Exception as e:
+        return False, "建联接失败：%s" % e
+
+
+def remove_dir_link(link):
+    """只摘掉联接本身，绝不碰它指向的内容，返回 (成功, 说明)。"""
+    link = str(link)
+    if not os.path.lexists(link):
+        return True, "本来就没有"
+    try:
+        if os.path.islink(link):        # 麒麟的符号链接；Windows 的符号链接也走这里
+            os.unlink(link)
+            return True, "已移除"
+        if is_reparse_point(link):
+            # junction 用 rmdir 摘链接点：目标目录原样保留，不是删内容
+            os.rmdir(link)
+            return True, "已移除"
+    except OSError as e:
+        return False, "移除失败：%s" % e
+    return False, "不是联接，拒绝删除：%s" % link
+
+
+def shelf_link_path(desktop):
+    return os.path.join(desktop, SHELF_LINK_NAME)
+
+
+def shelf_link_state(desktop, root):
+    """桌面入口的现状：missing / ok / broken / foreign。
+
+    broken = 联接还在但目标没了（抽屉被搬走或删掉），要重建。
+    foreign = 同名的是真目录/文件，不是联接——绝不能动。
+    """
+    link = shelf_link_path(desktop)
+    if not os.path.lexists(link):
+        return "missing"
+    if not is_link_dir(link):
+        return "foreign"
+    return "ok" if _link_target_ok(link, root) else "broken"
 
 
 # --------------------------------------------------------------------------- #

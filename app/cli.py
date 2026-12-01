@@ -15,6 +15,7 @@
   zhengli glass on|off   玻璃质感开关（仅麒麟）
   zhengli diagnose       环境诊断
   zhengli autostart on|off
+  zhengli link on|off|status  桌面「抽屉入口」联接（给上传/打开对话框用）
 """
 
 import argparse
@@ -149,6 +150,36 @@ def cmd_undo():
     return 0
 
 
+def cmd_link(state):
+    """桌面的「抽屉入口」联接：on / off / status。
+
+    单独留一个命令行入口，一是改配置不用点界面，二是建联接失败时
+    能直接看到 mklink 的原话（界面上只显示一句概括）。
+    """
+    cfg, org, _ = _ctx()
+    link = sysenv.shelf_link_path(org.desktop)
+    if state == "status":
+        st = sysenv.shelf_link_state(org.desktop, org.root)
+        words = {"missing": "没有入口", "ok": "正常",
+                 "broken": "联接断了（目标不存在）",
+                 "foreign": "同名的是真目录，不是本程序的联接"}
+        print("桌面入口：  %s  [%s]" % (link, words.get(st, st)))
+        print("归档位置：  %s" % org.root)
+        return 0
+    on = (state == "on")
+    cfg["general"]["shelf_link"] = "1" if on else "0"
+    appcfg.save(cfg)
+    if on:
+        org.ensure_dirs()
+        if sysenv.shelf_link_state(org.desktop, org.root) == "broken":
+            sysenv.remove_dir_link(link)
+        ok, msg = sysenv.make_dir_link(link, org.root)
+    else:
+        ok, msg = sysenv.remove_dir_link(link)
+    print("桌面入口：%s" % msg if ok else "桌面入口失败：%s" % msg)
+    return 0 if ok else 1
+
+
 def cmd_stat():
     _, org, pnl = _ctx()
     data = org.summary()
@@ -264,6 +295,8 @@ def main(argv):
     sp.add_argument("state", choices=["on", "off"])
     sp = sub.add_parser("autostart", help="开机自启 on/off")
     sp.add_argument("state", choices=["on", "off"])
+    sp = sub.add_parser("link", help="桌面的抽屉入口联接 on/off/status")
+    sp.add_argument("state", choices=["on", "off", "status"])
 
     args = p.parse_args(argv)
 
@@ -297,6 +330,8 @@ def main(argv):
         return cmd_diagnose()
     if args.cmd == "autostart":
         return cmd_autostart(args.state)
+    if args.cmd == "link":
+        return cmd_link(args.state)
     return 0
 
 

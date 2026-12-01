@@ -794,6 +794,14 @@ class MainWindow(QWidget):
             "「计算机 / 回收站 / 主目录」不是文件，搬不走；开启后隐藏桌面图标，在抽屉「应用」里给同等入口")
         self.sw_virtual.toggled.connect(self._on_virtual)
 
+        # 桌面入口：抽屉是隐藏目录，第三方程序的「打开 / 上传」对话框只列桌面
+        # 下真实存在的条目，不给个入口就永远是空的（用户实测反馈）。
+        self.sw_link = self._setting_row(
+            lay, "在桌面显示抽屉入口",
+            "桌面上多一个「桌面抽屉」图标，点进去就是全部归档内容，"
+            "上传/导入对话框里也能直接看到。抽屉本身仍然隐藏")
+        self.sw_link.toggled.connect(self._on_shelf_link)
+
         # 说明写清楚代价：公共桌面是系统级目录，不是"多扫一个文件夹"这么简单
         self.sw_public = None
         if sysenv.IS_WINDOWS:
@@ -979,6 +987,7 @@ class MainWindow(QWidget):
         self.sw_tray.set_silent(self.app.flag("tray_start"))
         self.sw_edge.set_silent(self.app.flag("show_edge"))
         self.sw_autotidy.set_silent(self.app.flag("auto_tidy"))
+        self.sw_link.set_silent(self.app.flag("shelf_link"))
         if getattr(self, "sw_public", None) is not None:
             self.sw_public.set_silent(self.app.flag("public_desktop"))
         try:
@@ -1148,6 +1157,21 @@ class MainWindow(QWidget):
             self.app._toast("已纳入公共桌面，待整理 %d 项" % self.app.org.pending_count())
         else:
             self.app._toast("公共桌面已排除：本机其它账号的图标不再受影响")
+
+    def _on_shelf_link(self, on):
+        """桌面入口开关。建/删失败要把开关和配置一起退回原位，
+        否则会出现「开关是开的、桌面上什么都没有」这种自相矛盾。"""
+        self._set_flag("shelf_link", on)
+        ok, msg = self.app.sync_shelf_link()
+        if not ok:
+            self._set_flag("shelf_link", False)
+            self.sw_link.set_silent(False)
+            self.status_hint("桌面入口没建好：%s" % msg)
+            return
+        if on:
+            self.status_hint("桌面已放好「%s」入口，点它就进抽屉" % sysenv.SHELF_LINK_NAME)
+        else:
+            self.status_hint("桌面入口已移除，抽屉仍然隐藏")
 
     def _on_autotidy(self, on):
         """自动整理开关。关掉时立刻掐掉所有排队中的定时器——

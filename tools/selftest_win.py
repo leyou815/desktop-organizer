@@ -15,6 +15,7 @@
 
 import os
 import sys
+import tempfile
 import time
 import traceback
 
@@ -159,6 +160,40 @@ def t_virtual_icons():
         return True, "尚未创建 HideDesktopIcons 键（首次开关时会创建）"
 
 
+def t_shelf_link():
+    """桌面「抽屉入口」用的目录联接能不能用，以及现在是什么状态。
+
+    在临时目录里真建一个再摘掉（不碰真实桌面），所以这条能证明
+    mklink /J 在这台机器上确实可用，而不只是"读到了配置"。
+    """
+    import shutil
+    import sysenv
+    tmp = tempfile.mkdtemp(prefix="do-link-")
+    try:
+        target = os.path.join(tmp, "target")
+        os.makedirs(target)
+        open(os.path.join(target, "probe.txt"), "w").close()
+        link = os.path.join(tmp, "entry")
+        ok, msg = sysenv.make_dir_link(link, target)
+        read_ok = ok and os.path.isfile(os.path.join(link, "probe.txt"))
+        sysenv.remove_dir_link(link)
+        kept = os.path.isfile(os.path.join(target, "probe.txt"))
+        if not (ok and read_ok and kept):
+            return False, "联接测试失败：%s（读=%s 保留=%s）" % (msg, read_ok, kept)
+        # 顺便报一下真实桌面的入口状态，排查"开了开关却看不到图标"
+        import config
+        import rules
+        cfg = config.load()
+        desk = sysenv.desktop_dir()
+        root = rules.shelf_root(desk)
+        st = sysenv.shelf_link_state(desk, root)
+        words = {"missing": "未建（开关关闭）", "ok": "正常",
+                 "broken": "已失效（目标不存在）", "foreign": "同名真目录，未接管"}
+        return True, "联接可用；桌面入口：%s" % words.get(st, st)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # --------------------------------------------------------------------------- #
 def main():
     print("=" * 62)
@@ -178,6 +213,7 @@ def main():
     check("系统托盘", t_tray)
     check("全局快捷键", t_hotkey)
     check("系统图标开关", t_virtual_icons)
+    check("桌面入口联接", t_shelf_link)
 
     passed = sum(1 for _, ok, _ in RESULT if ok)
     total = len(RESULT)

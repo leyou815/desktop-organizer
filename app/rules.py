@@ -125,6 +125,10 @@ def should_skip(path):
     if sysenv.is_hidden(path):
         # Windows 上隐藏/系统属性的文件（desktop.ini 等）同样不动
         return True, "隐藏或系统文件"
+    if sysenv.is_link_dir(path):
+        # 目录联接 / 指向目录的符号链接：搬进抽屉就指错地方；而且桌面上的
+        # 「桌面抽屉」入口本身就是这种联接，搬它等于把抽屉搬进自己。
+        return True, "目录联接或符号链接（留在原地）"
     if os.path.islink(path):
         # 绝对目标的链接搬到哪都能用；相对目标的搬走就断，原地留着
         try:
