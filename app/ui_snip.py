@@ -23,6 +23,10 @@ import snip
 HANDLE = 7          # 把手半边长
 MIN_SEL = 4         # 小于这个尺寸当作误触
 
+# 拖一次就画完的工具：画完自动退出，工具条回到可点状态（想再画就再点一次）。
+# 画笔/马克笔/折线/文字不在此列——它们本来就是连续落笔的，退出反而碍事。
+ONE_SHOT_TOOLS = ("rect", "ellipse", "arrow", "mosaic")
+
 
 def shape_rect(p0, p1, shift=None):
     """方框／圆形的外接矩形。
@@ -257,18 +261,26 @@ class ColorDot(QWidget):
 # 工具条
 # --------------------------------------------------------------------------- #
 class SnipBar(QWidget):
-    """浮在选区旁边的工具条。布局照 Snipaste：工具 / 颜色 / 线宽 / 撤销重做 / 输出。"""
+    """浮在选区旁边的工具条。布局照 Snipaste：工具 / 颜色 / 线宽 / 撤销重做 / 输出。
+
+    它是**遮罩的子控件**，不是独立顶层窗口：独立窗口时，点一下遮罩（截图里几乎每一步
+    都要点）Windows 就把遮罩抬到工具条上面，工具条被全屏遮罩盖住 —— 表现就是
+    "画完框和圆，底部工具条不见了"。做成子控件后层级固定，永远不会被盖住，
+    点工具条也不会把激活状态从遮罩上抢走，ESC / 回车这些快捷键一直有效。
+    """
 
     toolPicked = pyqtSignal(str)
     colorPicked = pyqtSignal(str)
     widthPicked = pyqtSignal(int)
     acted = pyqtSignal(str)          # undo / redo / pin / save / copy / close
 
-    def __init__(self, pal, color="#E5484D", width=3):
-        super(SnipBar, self).__init__(None, Qt.Tool | Qt.FramelessWindowHint |
-                                      Qt.WindowStaysOnTopHint)
+    def __init__(self, parent, pal, color="#E5484D", width=3):
+        super(SnipBar, self).__init__(parent)
         self.pal = pal
+        # 圆角外的部分必须透明（露出底下的截图），所以不自绘背景
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAutoFillBackground(False)
         self.setFocusPolicy(Qt.NoFocus)
 
         lay = QHBoxLayout(self)
@@ -686,6 +698,10 @@ class SnipOverlay(QWidget):
         self.setFocus(Qt.OtherFocusReason)
         pt = self.dev(e.pos())
         self._cursor = pt
+        # 点一下遮罩，Windows 就把遮罩抬到工具条上面（遮罩本来就是激活窗口，
+        # 所以不会触发激活事件）。每次按下都把工具条抬回来，否则画完一个图
+        # 就"看不到底部工具条"了——它没被隐藏，只是被全屏遮罩盖住。
+        self._raise_bar()
 
         if e.button() == Qt.RightButton:
             if self.state == "polying":
@@ -796,6 +812,7 @@ class SnipOverlay(QWidget):
         self._temp = None
         self.state = "adjust"
         self._refresh_bar_state()
+        self._raise_bar()
         self.update()
 
     def _resize_to(self, pt):
@@ -906,30 +923,40 @@ class SnipOverlay(QWidget):
         c = self._canvas_rect(self.sel).topLeft()
         base = pt + c
         sh = self._temp
+        added = False
         if sh["t"] in ("pen", "marker"):
             self._pts.append(base)
             if len(self._pts) >= 2:
                 self.shot.add({"t": sh["t"], "pts": [QPointF(p) for p in self._pts],
                                "color": QColor(self.color), "w": self.pen_w})
+                added = True
         elif sh["t"] in ("rect", "ellipse"):
             r = self._shape_rect(self._pts[0], base)
             if r.width() > 2 and r.height() > 2:
                 self.shot.add({"t": sh["t"], "rect": r, "color": QColor(self.color),
                                "w": self.pen_w})
+                added = True
         elif sh["t"] == "mosaic":
             r = QRect(self._pts[0], base).normalized()
             if r.width() > 2 and r.height() > 2:
                 self.shot.add({"t": "mosaic", "rect": r, "block": 14})
+                added = True
         elif sh["t"] == "arrow":
             a = sh["a"]
             b = QPointF(base)
             if abs(a.x() - b.x()) + abs(a.y() - b.y()) > 6:
                 self.shot.add({"t": "arrow", "a": a, "b": b,
                                "color": QColor(self.color), "w": self.pen_w})
+                added = True
         self._temp = None
         self._pts = []
         self.state = "adjust"
+        if added and sh["t"] in ONE_SHOT_TOOLS:
+            # 拖一次就画完的工具：画出了东西才退工具，工具条回到可点状态；
+            # 只是误点（没拖动、什么都没画）就保持工具，免得白点一次。
+            self._set_tool("")
         self._refresh_bar_state()
+        self._raise_bar()
         self.update()
 
     # -- 文字 ---------------------------------------------------------------
@@ -963,12 +990,13 @@ class SnipOverlay(QWidget):
         self.setFocus(Qt.OtherFocusReason)
         if text and self.shot is not None:
             self.shot.add_text(pos, text, self.color)
+        self._raise_bar()
         self.update()
 
     # -- 工具条 -------------------------------------------------------------
     def _show_bar(self):
         if self.bar is None:
-            self.bar = SnipBar(self.pal, self.color, self.pen_w)
+            self.bar = SnipBar(self, self.pal, self.color, self.pen_w)
             self.bar.toolPicked.connect(self._set_tool)
             self.bar.colorPicked.connect(self._set_color)
             self.bar.widthPicked.connect(self._set_width)
@@ -991,8 +1019,16 @@ class SnipOverlay(QWidget):
             y = int(sel.top() / dpr) - bh - 10
         y = max(6, min(y, self.height() - bh - 6))
         x = max(6, min(x, self.width() - bw - 6))
-        self.bar.move(self.mapToGlobal(QPoint(x, y)))
+        self.bar.move(x, y)      # 子控件，直接用遮罩内的局部坐标
         self.bar.show()
+
+    def _raise_bar(self):
+        """把工具条提到最前（子控件之间排序，纯保险，不涉及窗口层级）。"""
+        if self.bar is None:
+            return
+        self.bar.show()
+        self.bar.raise_()
+        self._place_bar()
 
     def _set_tool(self, key):
         self.tool = key
