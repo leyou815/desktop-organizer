@@ -1,0 +1,2 @@
+# 麒麟端的 .sh 必须保持 LF，否则在 Linux 上会报 "bad interpreter: /bin/bash^M"
+*.sh text eol=lf
