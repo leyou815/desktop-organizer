@@ -25,6 +25,10 @@ DEFAULTS = {
     # 自己同意。开了以后第三方程序的「打开/上传」对话框能直接点进去，
     # 抽屉本身仍然是隐藏的（见 sysenv.make_dir_link 的说明）。
     "shelf_link": "0",
+    # 桌面入口 / 抽屉用哪个图标。留空 = 用自带的 assets/icon.ico；
+    # 也可以写别的程序图标，比如 "E:\01-comfyui\resources\icon.ico"
+    # 或 "C:\某程序.exe,0"（逗号后是图标序号）。
+    "shelf_link_icon": "",
     # Windows 公共桌面（C:\Users\Public\Desktop）默认纳入整理：
     # Office / 微信 / QQ 这些「所有用户」安装的软件把图标放在那里，不扫就永远收不干净。
     # 那个目录只给了删除权限、没给写入权限，所以撤销时退回用户自己的桌面

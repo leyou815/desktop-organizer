@@ -713,7 +713,8 @@ class App(QObject):
         return sysenv.shelf_link_path(self.org.desktop)
 
     def shelf_link_state(self):
-        return sysenv.shelf_link_state(self.org.desktop, self.org.root)
+        return sysenv.shelf_link_state(self.org.desktop, self.org.root,
+                                       rules.CATEGORY_ORDER)
 
     def sync_shelf_link(self, notify=False):
         """按配置让桌面上的「桌面抽屉」入口与开关一致，返回 (成功, 说明)。
@@ -722,22 +723,64 @@ class App(QObject):
         用户也可能手动删了图标。开着开关却看不到图标，比多一个图标更难解释。
         """
         on = self.flag("shelf_link")
-        link = self.shelf_link_path()
         if not on:
-            return sysenv.remove_dir_link(link)     # 关掉开关图标才会消失
+            return sysenv.remove_shelf_entry(self.org.desktop)   # 关掉开关才消失
         self.org.ensure_dirs()
-        state = self.shelf_link_state()
-        if state == "foreign":
+        if self.shelf_link_state() == "foreign":
             ok, msg = False, "桌面已有同名文件夹「%s」，没有动它" % sysenv.SHELF_LINK_NAME
         else:
-            if state == "broken":
-                # 联接还在但目标没了：先摘掉旧链接点，再重建
-                sysenv.remove_dir_link(link)
-            ok, msg = sysenv.make_dir_link(link, self.org.root)
+            ok, msg = sysenv.make_shelf_entry(self.org.desktop, self.org.root,
+                                              rules.CATEGORY_ORDER)
+        if ok:
+            # 图标套在入口文件夹上；失败只是不好看，不该让入口算失败
+            try:
+                self.apply_shelf_icon()
+            except Exception:
+                pass
         if notify:
             self._toast("桌面入口已就绪：%s" % msg if ok
                         else "桌面入口没建成：%s" % msg)
         return ok, msg
+
+    def shelf_icon_ref(self):
+        """入口用哪个图标：配置优先，没配就用自带的 assets/icon.ico。
+
+        PyInstaller 打包后资源在临时目录（sys._MEIPASS），源码运行时在仓库根下，
+        两个位置都探一遍，探不到就交给系统默认文件夹图标。
+        """
+        ref = (self.cfg["general"].get("shelf_link_icon") or "").strip()
+        if ref:
+            return ref
+        here = os.path.dirname(os.path.abspath(__file__))
+        roots = [getattr(sys, "_MEIPASS", ""), os.path.dirname(here)]
+        for root in roots:
+            if not root:
+                continue
+            p = os.path.join(root, "assets", "icon.ico")
+            if os.path.isfile(p):
+                return p
+        return ""
+
+    def apply_shelf_icon(self, icon_ref=None):
+        """把图标套到桌面入口文件夹上（入口是真目录，不是联接——联接换不了图标）。"""
+        ref = icon_ref if icon_ref is not None else self.shelf_icon_ref()
+        if not ref:
+            return False, "没有可用的图标文件"
+        entry = self.shelf_link_path()
+        if not os.path.isdir(entry):
+            return False, "还没有桌面入口"
+        return sysenv.set_folder_icon(
+            entry, ref, infotip="桌面抽屉：分类入口，真实文件在隐藏的 %s 里"
+            % sysenv.shelf_dirname())
+
+    def set_shelf_icon(self, icon_ref):
+        """记住用户选的图标并立刻生效（空字符串 = 还原默认）。"""
+        ref = (icon_ref or "").strip()
+        self.cfg["general"]["shelf_link_icon"] = ref
+        self.save_cfg()
+        if not ref:
+            return sysenv.clear_folder_icon(self.shelf_link_path())
+        return self.apply_shelf_icon(ref)
 
     # ---------------------------------------------------------------- 抽屉
     def _place_trigger(self):

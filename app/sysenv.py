@@ -32,13 +32,16 @@ CLSID_COMPUTER = "{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
 CLSID_TRASH = "{645FF040-5081-101B-9F08-00AA002F954E}"
 CLSID_USER = "{59031A47-3F72-44A7-89C5-5595FE6B30EE}"
 
+FILE_ATTRIBUTE_READONLY = 0x1
 FILE_ATTRIBUTE_HIDDEN = 0x2
 FILE_ATTRIBUTE_SYSTEM = 0x4
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 # 桌面上的「抽屉入口」名字。和归档目录同名，用户一眼能对上，
-# 但它是个目录联接（junction），不是把抽屉整个搬到桌面。
+# 但它是真文件夹 + 每个分类一个联接，不是把抽屉整个搬到桌面。
 SHELF_LINK_NAME = "桌面抽屉"
+# 入口文件夹里的标记文件：认得出"这是本程序建的"，才敢删、才敢跳过不整理
+SHELF_ENTRY_MARKER = ".desktop-organizer-entry"
 
 
 # --------------------------------------------------------------------------- #
@@ -207,8 +210,8 @@ def _win_attrs_hidden(path):
         return False
 
 
-def set_hidden(path, hidden=True):
-    """把归档根目录设成隐藏，免得在资源管理器里碍眼。"""
+def _win_attrs(path, add=0, clear=0):
+    """改 Windows 文件属性位：先读再按位加/清，别把别的属性冲掉。"""
     if not IS_WINDOWS:
         return False
     try:
@@ -216,10 +219,95 @@ def set_hidden(path, hidden=True):
         cur = ctypes.windll.kernel32.GetFileAttributesW(str(path))
         if cur == -1:
             return False
-        new = (cur | FILE_ATTRIBUTE_HIDDEN) if hidden else (cur & ~FILE_ATTRIBUTE_HIDDEN)
-        return bool(ctypes.windll.kernel32.SetFileAttributesW(str(path), new))
+        return bool(ctypes.windll.kernel32.SetFileAttributesW(str(path), (cur | add) & ~clear))
     except Exception:
         return False
+
+
+def set_hidden(path, hidden=True):
+    """把归档根目录设成隐藏，免得在资源管理器里碍眼。"""
+    if hidden:
+        return _win_attrs(path, add=FILE_ATTRIBUTE_HIDDEN)
+    return _win_attrs(path, clear=FILE_ATTRIBUTE_HIDDEN)
+
+
+def _sh_notify(path):
+    """让资源管理器立刻重读这个路径的外观（改过 desktop.ini 之后必须叫一声，
+    否则要等图标缓存过期才变样）。"""
+    if not IS_WINDOWS:
+        return
+    try:
+        import ctypes
+        SHCNE_UPDATEITEM = 0x00002000
+        SHCNF_PATHW = 0x0005
+        ctypes.windll.shell32.SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, str(path), None)
+    except Exception:
+        pass
+
+
+def set_folder_icon(folder, icon_ref, infotip=""):
+    """给文件夹套自定义图标，返回 (成功, 说明)。
+
+    做法就是 Windows 自己的那套：在文件夹里放一个 desktop.ini 指图标，
+    再把文件设成 隐藏+系统、文件夹本身加上 只读 位（只读位是"这个文件夹被
+    定制过"的标记，不加的话资源管理器不认 desktop.ini）。
+
+    icon_ref 可以是 ".ico 文件路径"，也可以是 "exe路径,序号"（直接借用程序图标）。
+    infotip 非空时写进 InfoTip，鼠标停上去能看到一句说明。
+
+    注意：只有**真文件夹**吃这一套。目录联接（junction）不会继承目标的
+    desktop.ini，资源管理器永远给它"文件夹 + 快捷方式箭头"。
+    """
+    if not IS_WINDOWS:
+        return False, "只有 Windows 用文件夹自定义图标（麒麟在 .desktop 里写 Icon=）"
+    folder = os.path.abspath(str(folder))
+    if not os.path.isdir(folder):
+        return False, "目录不存在：%s" % folder
+    ref = str(icon_ref or "").strip()
+    if not ref:
+        return False, "图标路径为空"
+    target, _, idx = ref.rpartition(",")
+    if not target:
+        target, idx = ref, "0"          # 没写序号：默认取第 0 个图标
+    target = os.path.abspath(target)
+    if not os.path.exists(target):
+        return False, "图标文件不存在：%s" % target
+    ini = os.path.join(folder, "desktop.ini")
+    body = "[.ShellClassInfo]\r\nIconResource=%s,%s\r\n" % (target, idx)
+    if infotip:
+        body += "InfoTip=%s\r\n" % infotip
+    try:
+        # 上一版留下的 desktop.ini 是「隐藏+系统」，有的安全策略不允许直接覆盖，
+        # 先把属性摘掉再写（实测这台机器上不摘就是 Permission denied）
+        if os.path.lexists(ini):
+            _win_attrs(ini, clear=FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
+                       | FILE_ATTRIBUTE_READONLY)
+        # 资源管理器认 UTF-16（带 BOM）的 desktop.ini，中文路径也不会乱码
+        with open(ini, "w", encoding="utf-16", newline="") as f:
+            f.write(body)
+    except OSError as e:
+        return False, "写 desktop.ini 失败：%s" % e
+    _win_attrs(ini, add=FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
+    _win_attrs(folder, add=FILE_ATTRIBUTE_READONLY)
+    _sh_notify(folder)
+    return True, "图标已设为 %s" % os.path.basename(target)
+
+
+def clear_folder_icon(folder):
+    """去掉自定义图标，还原成系统默认文件夹外观。"""
+    if not IS_WINDOWS:
+        return False, "只有 Windows 有这一层"
+    folder = os.path.abspath(str(folder))
+    ini = os.path.join(folder, "desktop.ini")
+    try:
+        if os.path.isfile(ini):
+            _win_attrs(ini, clear=FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
+            os.remove(ini)
+    except OSError as e:
+        return False, "删 desktop.ini 失败：%s" % e
+    _win_attrs(folder, clear=FILE_ATTRIBUTE_READONLY)
+    _sh_notify(folder)
+    return True, "已还原默认图标"
 
 
 # --------------------------------------------------------------------------- #
@@ -322,18 +410,98 @@ def shelf_link_path(desktop):
     return os.path.join(desktop, SHELF_LINK_NAME)
 
 
-def shelf_link_state(desktop, root):
-    """桌面入口的现状：missing / ok / broken / foreign。
+# 入口是**真文件夹**而不是联接本身。原因是实测出来的：
+# 目录联接（junction）不会继承目标文件夹的 desktop.ini 自定义图标，
+# 不管新建多少次，资源管理器都只给"文件夹 + 快捷方式箭头"。
+# 所以入口做成真目录（能套图标），里面每个分类再各放一个连到抽屉的联接。
+# 这样删掉入口只是删掉链接，抽屉里的文件一个都不会少。
 
-    broken = 联接还在但目标没了（抽屉被搬走或删掉），要重建。
-    foreign = 同名的是真目录/文件，不是联接——绝不能动。
+def is_shelf_entry(path):
+    """是不是本程序建的桌面入口（真目录 + 标记文件）。"""
+    try:
+        return os.path.isfile(os.path.join(path, SHELF_ENTRY_MARKER))
+    except OSError:
+        return False
+
+
+def shelf_link_state(desktop, root, categories=()):
+    """桌面入口的现状：missing / ok / partial / legacy / foreign。
+
+    legacy  = 1.0.2 早期版本建的单个联接（要换成真目录才能换图标）
+    partial = 文件夹在，但里面少了某些分类的联接（抽屉新增分类后会这样）
+    foreign = 同名的是别人的文件夹/文件，绝不能动
     """
-    link = shelf_link_path(desktop)
-    if not os.path.lexists(link):
+    entry = shelf_link_path(desktop)
+    if not os.path.lexists(entry):
         return "missing"
-    if not is_link_dir(link):
+    if is_link_dir(entry):
+        return "legacy" if _link_target_ok(entry, root) else "broken"
+    if not os.path.isdir(entry) or not is_shelf_entry(entry):
         return "foreign"
-    return "ok" if _link_target_ok(link, root) else "broken"
+    for cat in categories:
+        link = os.path.join(entry, cat)
+        if not (is_link_dir(link) and _link_target_ok(link, os.path.join(root, cat))):
+            return "partial"
+    return "ok"
+
+
+def make_shelf_entry(desktop, root, categories=()):
+    """在桌面建/修好入口文件夹，返回 (成功, 说明)。"""
+    entry = os.path.abspath(shelf_link_path(desktop))
+    root = os.path.abspath(root)
+    if not os.path.isdir(root):
+        return False, "抽屉目录不存在：%s" % root
+    if os.path.lexists(entry) and is_link_dir(entry):
+        # 早期版本留下的单联接：摘掉换成真目录（目标内容不受影响）
+        ok, msg = remove_dir_link(entry)
+        if not ok:
+            return False, msg
+    if os.path.lexists(entry) and not is_shelf_entry(entry):
+        return False, "同名条目已存在，不是本程序的入口：%s" % entry
+    try:
+        os.makedirs(entry, exist_ok=True)
+        marker = os.path.join(entry, SHELF_ENTRY_MARKER)
+        if not os.path.isfile(marker):
+            with open(marker, "w", encoding="utf-8") as f:
+                f.write(root)               # 记下真实抽屉位置，便于排查
+            _win_attrs(marker, add=FILE_ATTRIBUTE_HIDDEN)
+    except OSError as e:
+        return False, "建入口文件夹失败：%s" % e
+    made, failed = 0, []
+    for cat in categories:
+        ok, msg = make_dir_link(os.path.join(entry, cat), os.path.join(root, cat))
+        if ok:
+            made += 1
+        else:
+            failed.append("%s（%s）" % (cat, msg))
+    _sh_notify(entry)
+    if failed:
+        return False, "有 %d 个分类没接上：%s" % (len(failed), "；".join(failed[:3]))
+    return True, "%d 个分类已接好" % made
+
+
+def remove_shelf_entry(desktop):
+    """拆掉桌面入口。只删联接和空文件夹，抽屉里的东西一个不动。"""
+    entry = os.path.abspath(shelf_link_path(desktop))
+    if not os.path.lexists(entry):
+        return True, "本来就没有"
+    if is_link_dir(entry):
+        return remove_dir_link(entry)      # 早期版本的单联接
+    if not is_shelf_entry(entry):
+        return False, "不是本程序的入口，拒绝删除：%s" % entry
+    try:
+        for name in os.listdir(entry):
+            p = os.path.join(entry, name)
+            if is_link_dir(p):
+                remove_dir_link(p)          # 摘链接点，目标内容保留
+            elif name in (SHELF_ENTRY_MARKER, "desktop.ini"):
+                _win_attrs(p, clear=FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
+                os.remove(p)
+        _win_attrs(entry, clear=FILE_ATTRIBUTE_READONLY)
+        os.rmdir(entry)                     # 必须是空的才删得掉，非空会抛错
+        return True, "已移除"
+    except OSError as e:
+        return False, "移除失败（可能里面有不是本程序建的文件）：%s" % e
 
 
 # --------------------------------------------------------------------------- #

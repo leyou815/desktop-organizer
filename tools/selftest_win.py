@@ -188,6 +188,7 @@ def t_shelf_link():
         root = rules.shelf_root(desk)
         st = sysenv.shelf_link_state(desk, root)
         words = {"missing": "未建（开关关闭）", "ok": "正常",
+                 "partial": "部分分类没接上", "legacy": "旧版单联接",
                  "broken": "已失效（目标不存在）", "foreign": "同名真目录，未接管"}
         return True, "联接可用；桌面入口：%s" % words.get(st, st)
     finally:

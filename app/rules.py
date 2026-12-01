@@ -125,6 +125,10 @@ def should_skip(path):
     if sysenv.is_hidden(path):
         # Windows 上隐藏/系统属性的文件（desktop.ini 等）同样不动
         return True, "隐藏或系统文件"
+    if sysenv.is_shelf_entry(path):
+        # 桌面上的「桌面抽屉」入口是真文件夹（为了能套图标），里面每个分类
+        # 都是连到抽屉的联接。它不能被当普通文件夹搬走，否则一搬就散了。
+        return True, "桌面抽屉入口（入口本身不整理）"
     if sysenv.is_link_dir(path):
         # 目录联接 / 指向目录的符号链接：搬进抽屉就指错地方；而且桌面上的
         # 「桌面抽屉」入口本身就是这种联接，搬它等于把抽屉搬进自己。
